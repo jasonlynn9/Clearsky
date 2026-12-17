@@ -168,9 +168,14 @@ class Source:
 
     def hilo(self, L, d):
         if self.sid == "nws":
-            mx = (self.p12.get(L, {}).get(iso(datetime(d.year, d.month, d.day, 19, tzinfo=LOCAL))) or {}).get("mx")
-            mn = (self.p12.get(L, {}).get(iso(datetime(d.year, d.month, d.day, 7, tzinfo=LOCAL))) or {}).get("mn")
-            return mx, mn
+            # The forecast table's columns sit on fixed UTC hours, so the 7 PM / 7 AM local
+            # columns land at 8 PM / 8 AM local during daylight time. Accept either.
+            def pick(hours, k):
+                for hh in hours:
+                    v = (self.p12.get(L, {}).get(iso(datetime(d.year, d.month, d.day, hh, tzinfo=LOCAL))) or {}).get(k)
+                    if v is not None:
+                        return v
+            return pick((19, 20), "mx"), pick((7, 8), "mn")
         return (self.agg(L, local_day_hours(d, 7, 19), "tmp", max),
                 self.agg(L, local_day_hours(d - timedelta(days=1), 19, 32), "tmp", min))
 

@@ -13,7 +13,7 @@ STATIONS = [
 
 # Open-Meteo models scored through the Previous Runs API.
 MODELS = {
-    "best_match": "Open-Meteo best match",
+    "best_match": "Open-Meteo best match (GFS in archive)",
     "ecmwf_ifs025": "ECMWF (European)",
     "gfs_seamless": "GFS (US global)",
     "ncep_nbm_conus": "NBM (NOAA blend)",
