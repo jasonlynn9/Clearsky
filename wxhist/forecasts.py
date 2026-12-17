@@ -50,21 +50,32 @@ def fetch_previous_runs(model, st, a, b):
             raise
 
 
-def collect_models(start, end):
-    for a, b in months_between(start, end):
-        for st in config.STATIONS:
-            for model in config.MODELS:
-                try:
-                    data = fetch_previous_runs(model, st, a, b)
-                except Exception as e:
-                    log(f"model {model} {st['id']} {a}: {e}")
-                    continue
-                p = path("fc", "om", model, st["id"], f"{a:%Y-%m}.json")
-                cur = load(p)
-                if cur and cur.get("start") == data["start"] and cur.get("n", 0) > data["n"]:
-                    continue  # never overwrite a fuller month with a partial one
-                save(p, data)
-            log(f"models {st['id']} {a}..{b}")
+def _one_model(model, st, a, b):
+    try:
+        data = fetch_previous_runs(model, st, a, b)
+    except Exception as e:
+        log(f"model {model} {st['id']} {a}: {e}")
+        return
+    p = path("fc", "om", model, st["id"], f"{a:%Y-%m}.json")
+    cur = load(p)
+    if cur and cur.get("start") == data["start"] and cur.get("n", 0) > data["n"]:
+        return  # never overwrite a fuller month with a partial one
+    save(p, data)
+
+
+def collect_models(start, end, workers=4):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import date
+    today = date.today()
+    # Always fetch whole calendar months so each month file covers the same span.
+    full = [(a.replace(day=1), min((a.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1), today))
+            for a, _ in months_between(start, end)]
+    jobs = [(m, st, a, b) for a, b in full for st in config.STATIONS for m in config.MODELS]
+    with ThreadPoolExecutor(workers) as ex:
+        for k, _ in enumerate(ex.map(lambda j: _one_model(*j), jobs), 1):
+            if k % 24 == 0:
+                log(f"models {k}/{len(jobs)}")
+    log(f"models {start}..{end} done ({len(jobs)} requests)")
 
 
 # ---------------- NWS Point Forecast Matrix (official forecast text) ----------------

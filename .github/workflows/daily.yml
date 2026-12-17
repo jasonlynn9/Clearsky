@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python tests/test_parsers.py
+      - run: python tests/test_parsers.py && python tests/test_climate.py
       - run: python -m wxhist daily
       - name: Save data
         run: |

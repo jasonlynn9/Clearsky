@@ -7,23 +7,39 @@ from . import obs, forecasts, snapshots, score
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["backfill", "daily", "score", "snapshot"])
+    ap.add_argument("cmd", choices=["backfill", "daily", "score", "snapshot", "climate"])
     ap.add_argument("--days", type=int, default=365)
+    ap.add_argument("--start", default="", help="YYYY-MM-DD, overrides --days")
+    ap.add_argument("--end", default="", help="YYYY-MM-DD, default yesterday")
     ap.add_argument("--skip", default="", help="comma list: obs,stage4,models,nws")
     a = ap.parse_args()
     skip = set(filter(None, a.skip.split(",")))
     today = datetime.now(UTC).date()
+    if a.cmd == "climate":
+        from . import climate
+        climate.run()
+        return
     if a.cmd == "snapshot":
         snapshots.collect()
         return
     if a.cmd in ("backfill", "daily"):
         start = today - timedelta(days=a.days if a.cmd == "backfill" else 4)
         end = today - timedelta(days=1)
+        if a.cmd == "backfill" and a.start:
+            start = datetime.strptime(a.start, "%Y-%m-%d").date()
+        if a.cmd == "backfill" and a.end:
+            end = datetime.strptime(a.end, "%Y-%m-%d").date()
         if a.cmd == "daily":
             snapshots.collect()
+        if a.cmd == "backfill":
+            m_start, m_end, n_start = start, min(end + timedelta(days=1), today), start - timedelta(days=8)
+        else:
+            first = today.replace(day=1)
+            m_start = first if today.day > 8 else (first - timedelta(days=1)).replace(day=1)
+            m_end, n_start = today, start
         steps = [("obs", lambda: obs.collect(start, end, stage4_points="stage4" not in skip)),
-                 ("models", lambda: forecasts.collect_models(start if a.cmd == "backfill" else today.replace(day=1) if today.day > 8 else (today.replace(day=1) - timedelta(days=1)).replace(day=1), today)),
-                 ("nws", lambda: forecasts.collect_nws(start - timedelta(days=8) if a.cmd == "backfill" else start, today))]
+                 ("models", lambda: forecasts.collect_models(m_start, m_end)),
+                 ("nws", lambda: forecasts.collect_nws(n_start, min(end + timedelta(days=1), today)))]
         for name, fn in steps:
             if name in skip:
                 continue

@@ -22,7 +22,8 @@ MODELS = {
 }
 OM_VARS = ["temperature_2m", "dew_point_2m", "precipitation", "snowfall",
            "wind_speed_10m", "wind_gusts_10m", "cloud_cover", "weather_code"]
-LEADS = list(range(0, 8))  # 0 = same day, 1..7 days ahead
+LEADS = list(range(0, 8))
+BLEND_MODELS = ["ecmwf_ifs025", "gfs_seamless", "ncep_nbm_conus", "gem_seamless", "icon_seamless"]  # 0 = same day, 1..7 days ahead
 
 # Box for CoCoRaHS / co-op daily reports (snowfall truth near home): W,S,E,N
 ACIS_BBOX = "-83.10,42.52,-82.72,42.78"
@@ -33,6 +34,7 @@ SOURCES = {
     "nws_grid": ("NWS app forecast", "snapshot"),
     "metno": ("MET Norway", "snapshot"),
     "clearsky": ("Clearsky (as shown)", "derived"),
+    "blend": ("Clearsky blend (5-model average)", "derived"),
     **{f"om:{k}": (v, "model") for k, v in MODELS.items()},
 }
 

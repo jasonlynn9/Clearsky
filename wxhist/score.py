@@ -6,7 +6,7 @@ from . import config
 from .common import load, save, path, iso, parse_iso, log, UTC, LOCAL
 
 H = timedelta(hours=1)
-WINDOWS = {"30": 30, "90": 90, "all": None}
+WINDOWS = {"30": 30, "90": 90, "365": 365, "all": None}
 
 
 # ---------------- loading ----------------
@@ -116,6 +116,26 @@ class Source:
         elif sid in ("nws_grid", "metno"):
             self.series = by_lead(_issues("snap", sid, st), "h")
             self.snow_ratio = 10.0
+        elif sid == "blend":
+            parts = [cache.setdefault(("m", "om:" + m, st), load_model(m, st)) for m in config.BLEND_MODELS]
+            for L in range(0, 8):
+                times = set().union(*[set(p.get(L, {})) for p in parts])
+                out = {}
+                for t in times:
+                    recs = [p[L][t] for p in parts if t in p.get(L, {})]
+                    if len(recs) < 3:
+                        continue
+                    r = {}
+                    for k in ("tmp", "dwp", "pcp", "snow", "gust", "wind"):
+                        v = [x[k] for x in recs if x.get(k) is not None]
+                        if len(v) >= 2:
+                            r[k] = round(sum(v) / len(v), 3 if k in ("pcp", "snow") else 1)
+                    wcs = [x.get("wc") for x in recs if x.get("wc") is not None]
+                    if wcs:
+                        r["wc"] = max(set(wcs), key=wcs.count)
+                    out[t] = r
+                self.series[L] = out
+            self.snow_ratio = 7.0
         elif sid == "clearsky":
             grid = by_lead(_issues("snap", "nws_grid", st), "h")
             best = cache.setdefault(("m", "om:best_match", st), load_model("best_match", st))

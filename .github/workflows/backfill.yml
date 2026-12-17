@@ -5,6 +5,12 @@ on:
       days:
         description: "How many days back to collect"
         default: "365"
+      start:
+        description: "Optional start date YYYY-MM-DD (overrides days). Models are archived from 2024-01-01."
+        default: ""
+      end:
+        description: "Optional end date YYYY-MM-DD (default yesterday)"
+        default: ""
       skip:
         description: "Optional: obs,stage4,models,nws to skip"
         default: ""
@@ -16,7 +22,7 @@ concurrency:
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 350
     env:
       WX_USER_AGENT: ${{ vars.WX_USER_AGENT || 'Clearsky-history/0.1 (personal weather app)' }}
     steps:
@@ -24,13 +30,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python tests/test_parsers.py
-      - run: python -m wxhist backfill --days "${{ inputs.days }}" --skip "${{ inputs.skip }}"
+      - run: python tests/test_parsers.py && python tests/test_climate.py
+      - run: python -m wxhist backfill --days "${{ inputs.days }}" --start "${{ inputs.start }}" --end "${{ inputs.end }}" --skip "${{ inputs.skip }}"
       - name: Save data
         run: |
           git config user.name "clearsky-bot"
           git config user.email "clearsky-bot@users.noreply.github.com"
           git add data
           git diff --cached --quiet && exit 0
-          git commit -m "data: backfill ${{ inputs.days }} days"
+          git commit -m "data: backfill ${{ inputs.start || inputs.days }} to ${{ inputs.end || 'yesterday' }}"
           for i in 1 2 3; do git pull --rebase -X theirs && git push && break; sleep 5; done
