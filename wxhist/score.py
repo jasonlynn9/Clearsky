@@ -1,0 +1,349 @@
+"""Compare every source's forecasts with what happened. Writes data/scores/summary.json and per-month replays."""
+import math, os, glob
+from collections import defaultdict
+from datetime import datetime, date, timedelta
+from . import config
+from .common import load, save, path, iso, parse_iso, log, UTC, LOCAL
+
+H = timedelta(hours=1)
+WINDOWS = {"30": 30, "90": 90, "all": None}
+
+
+# ---------------- loading ----------------
+def _months(prefix):
+    out = {}
+    for f in sorted(glob.glob(os.path.join(config.DATA_DIR, *prefix, "*.json"))):
+        out.update(load(f, {}))
+    return out
+
+
+def load_obs(st):
+    return _months(["obs", "asos", st]), _months(["obs", "stage4", st])
+
+
+def load_daily():
+    return _months(["obs", "daily"])
+
+
+def load_model(model, st):
+    """-> {L: {iso: rec}}"""
+    by = defaultdict(dict)
+    for f in sorted(glob.glob(os.path.join(config.DATA_DIR, "fc", "om", model, st, "*.json"))):
+        js = load(f)
+        t0 = parse_iso(js["start"])
+        for L, cols in js["L"].items():
+            L = int(L)
+            for k in range(js["n"]):
+                rec = {v: arr[k] for v, arr in cols.items() if k < len(arr) and arr[k] is not None}
+                if rec:
+                    by[L][iso(t0 + k * H)] = rec
+    return by
+
+
+def _issues(kind, src, st):
+    out = []
+    for f in sorted(glob.glob(os.path.join(config.DATA_DIR, kind, src, st, "*.json"))):
+        out += load(f, [])
+    return sorted(out, key=lambda r: r["issued"])
+
+
+def lead_of(valid, issued):
+    return int((parse_iso(valid) - parse_iso(issued)).total_seconds() // 86400)
+
+
+def by_lead(issues, field="h"):
+    """Latest issue wins for each (lead, valid time)."""
+    by = defaultdict(dict)
+    for r in issues:
+        for t, rec in r.get(field, {}).items():
+            L = lead_of(t, r["issued"])
+            if 0 <= L <= 7:
+                by[L][t] = rec
+    return by
+
+
+# ---------------- truth helpers ----------------
+def obs_type(hours, asos):
+    snow = rain = ice = False
+    for t in hours:
+        wx = (asos.get(t) or {}).get("wx") or ""
+        for code in wx.split():
+            c = code.lstrip("+-").replace("VC", "")
+            if any(x in c for x in ("FZRA", "FZDZ", "PL", "IP")):
+                ice = True
+            elif any(x in c for x in ("SN", "SG")):
+                snow = True
+            elif any(x in c for x in ("RA", "DZ")):
+                rain = True
+    return "ice" if ice else "mix" if snow and rain else "snow" if snow else "rain" if rain else None
+
+
+def category_from_amounts(liquid, snow_liquid, ice=False):
+    if liquid is None or liquid < 0.005:
+        return None
+    if ice:
+        return "ice"
+    f = min(1.0, (snow_liquid or 0) / liquid)
+    return "snow" if f >= 0.8 else "rain" if f <= 0.2 else "mix"
+
+
+def window_hours(end, n=12):
+    e = parse_iso(end) if isinstance(end, str) else end
+    return [iso(e - k * H) for k in range(n)][::-1]
+
+
+def local_day_hours(d, h0, h1):
+    """ISO hours from local hour h0 on day d to local hour h1 (may be next day via h1>24)."""
+    start = datetime(d.year, d.month, d.day, tzinfo=LOCAL) + timedelta(hours=h0)
+    n = h1 - h0
+    return [iso(start + k * H) for k in range(n + 1)]
+
+
+# ---------------- per-source forecast extraction ----------------
+class Source:
+    def __init__(self, sid, st, cache):
+        self.sid, self.st = sid, st
+        kind = config.SOURCES[sid][1]
+        self.series = {}   # L -> {iso: rec}
+        self.p12 = {}      # L -> {iso_end: rec}   (NWS text only)
+        if kind == "model":
+            self.series = cache.setdefault(("m", sid, st), load_model(sid.split(":", 1)[1], st))
+            self.snow_ratio = 7.0
+        elif sid == "nws":
+            iss = _issues("fc", "nws", st)
+            self.series, self.p12 = by_lead(iss, "h"), by_lead(iss, "p12")
+            self.first = iss[0]["issued"] if iss else None
+        elif sid in ("nws_grid", "metno"):
+            self.series = by_lead(_issues("snap", sid, st), "h")
+            self.snow_ratio = 10.0
+        elif sid == "clearsky":
+            grid = by_lead(_issues("snap", "nws_grid", st), "h")
+            best = cache.setdefault(("m", "om:best_match", st), load_model("best_match", st))
+            for L in set(grid) | set(best):
+                s = {}
+                for t in set(grid.get(L, {})) & set(best.get(L, {})):
+                    g, b = grid[L][t], best[L][t]
+                    s[t] = {"tmp": g.get("tmp", b.get("tmp")), "pop": g.get("pop"), "pcp": b.get("pcp"),
+                            "snow": b.get("snow"), "gust": g.get("gust", b.get("gust")), "wc": b.get("wc")}
+                self.series[L] = s
+            self.snow_ratio = 7.0
+
+    def val(self, L, t, k):
+        return (self.series.get(L, {}).get(t) or {}).get(k)
+
+    def agg(self, L, hours, k, fn, need=0.8):
+        vals = [self.val(L, t, k) for t in hours]
+        vals = [v for v in vals if v is not None]
+        if not vals or len(vals) < need * len(hours) and self.sid != "nws":
+            return None
+        return fn(vals)
+
+    # 12-hour period ending at `end`
+    def period(self, L, end):
+        hours = window_hours(end)
+        if self.sid == "nws":
+            p = self.p12.get(L, {}).get(end) or {}
+            letters = defaultdict(str)
+            for t in hours:
+                rec = self.val(L, t, "rain"), self.val(L, t, "sn"), self.val(L, t, "fzra"), self.val(L, t, "sleet")
+                for name, v in zip(("rain", "snow", "ice", "ice"), rec):
+                    if v and v in "CLDO":
+                        letters[name] += v
+            ty = "ice" if letters["ice"] else "mix" if letters["rain"] and letters["snow"] else \
+                 "snow" if letters["snow"] else "rain" if letters["rain"] else None
+            sn = p.get("snow")
+            return {"pcp": p.get("qpf"), "pop": p.get("pop"), "ty": ty,
+                    "snow": (sn[0] + sn[1]) / 2 if sn else None}
+        pcp = self.agg(L, hours, "pcp", sum)
+        snow = self.agg(L, hours, "snow", sum)
+        pop = self.agg(L, hours, "pop", max, need=0.5)
+        ice = any((self.val(L, t, "wc") or 0) in (56, 57, 66, 67) for t in hours)
+        syms = "".join(self.val(L, t, "sym") or "" for t in hours)
+        if self.sid == "metno" and pcp is not None and pcp >= 0.005:
+            ty = "mix" if "sleet" in syms or ("snow" in syms and "rain" in syms) else \
+                 "snow" if "snow" in syms else "rain" if "rain" in syms else None
+        else:
+            ty = category_from_amounts(pcp, (snow or 0) / self.snow_ratio if snow is not None else None, ice)
+        return {"pcp": pcp, "pop": pop, "ty": ty, "snow": snow}
+
+    def hilo(self, L, d):
+        if self.sid == "nws":
+            mx = (self.p12.get(L, {}).get(iso(datetime(d.year, d.month, d.day, 19, tzinfo=LOCAL))) or {}).get("mx")
+            mn = (self.p12.get(L, {}).get(iso(datetime(d.year, d.month, d.day, 7, tzinfo=LOCAL))) or {}).get("mn")
+            return mx, mn
+        return (self.agg(L, local_day_hours(d, 7, 19), "tmp", max),
+                self.agg(L, local_day_hours(d - timedelta(days=1), 19, 32), "tmp", min))
+
+    def gust(self, L, d):
+        hrs = local_day_hours(d, 0, 23)
+        g = self.agg(L, hrs, "gust", max, need=0.5)
+        if g is None and self.sid == "nws":
+            g = self.agg(L, hrs, "wind", max, need=0.1)
+        return g
+
+
+# ---------------- aggregation ----------------
+class Acc:
+    def __init__(self):
+        self.s = defaultdict(float)
+
+    def add(self, k, v=1.0):
+        self.s[k] += v
+
+    def out(self):
+        s = self.s
+        r = {}
+        def mae(p):
+            n = s[p + "_n"]
+            return [round(s[p + "_ae"] / n, 2), round(s[p + "_e"] / n, 2), int(n)] if n else None
+        for p in ("t", "hi", "lo", "sn"):
+            r[p] = mae(p)
+        h, m, f, c = s["p_h"], s["p_m"], s["p_f"], s["p_c"]
+        r["p"] = [round(h / (h + m), 3) if h + m else None, round(f / (h + f), 3) if h + f else None,
+                  round(h / (h + m + f), 3) if h + m + f else None, int(h + m), int(h + m + f + c)] if h + m + f + c else None
+        r["pa"] = [round(s["pa_ae"] / s["pa_n"], 3), int(s["pa_n"])] if s["pa_n"] else None
+        r["b"] = [round(s["b_se"] / s["b_n"], 3), int(s["b_n"])] if s["b_n"] else None
+        r["ty"] = [round(s["ty_ok"] / s["ty_n"], 3), int(s["ty_n"])] if s["ty_n"] else None
+        r["g"] = [round(s["g_ae"] / s["g_n"], 1), int(s["g_n"])] if s["g_n"] else None
+        return {k: v for k, v in r.items() if v}
+
+
+def run(through=None):
+    today = datetime.now(UTC).date()
+    through = through or today - timedelta(days=1)
+    daily = load_daily()
+    cache, days_out = {}, defaultdict(dict)
+    acc = defaultdict(Acc)                 # (window, st, src, L)
+    rel = defaultdict(lambda: [[0, 0] for _ in range(11)])  # (window, st, src) -> bins of [n, wet]
+    first_day = None
+    for st in config.STATIONS:
+        sid_st = st["id"]
+        asos, s4 = load_obs(sid_st)
+        if not asos:
+            log("no observations for", sid_st)
+            continue
+        d0 = parse_iso(min(asos)).astimezone(LOCAL).date() + timedelta(days=1)
+        first_day = min(first_day or d0, d0)
+        srcs = {sid: Source(sid, sid_st, cache) for sid in config.SOURCES}
+        d = d0
+        while d <= through:
+            age = (through - d).days
+            wins = [w for w, n in WINDOWS.items() if n is None or age < n]
+            ob = {}
+            # --- temperatures
+            hi_h, lo_h = local_day_hours(d, 7, 19), local_day_hours(d - timedelta(days=1), 19, 32)
+            hv = [asos[t]["tmp"] for t in hi_h if t in asos and asos[t].get("tmp") is not None]
+            lv = [asos[t]["tmp"] for t in lo_h if t in asos and asos[t].get("tmp") is not None]
+            ob["hi"] = max(hv) if len(hv) >= 10 else None
+            ob["lo"] = min(lv) if len(lv) >= 11 else None
+            day_hours = local_day_hours(d, 0, 23)
+            gv = [max(asos[t].get("gust") or 0, asos[t].get("wind") or 0) for t in day_hours if t in asos]
+            ob["g"] = max(gv) if len(gv) >= 18 else None
+            # --- precipitation, two 12 h periods ending 7 AM and 7 PM local (12Z / 00Z)
+            ends = [iso(datetime(d.year, d.month, d.day, 12, tzinfo=UTC)), iso(datetime(d.year, d.month, d.day, 0, tzinfo=UTC) + timedelta(days=1))]
+            per_obs = {}
+            for e in ends:
+                hrs = window_hours(e)
+                sv = [s4[t]["p"] for t in hrs if t in s4 and s4[t].get("p") is not None]
+                av = [asos[t]["pcp"] for t in hrs if t in asos and asos[t].get("pcp") is not None]
+                amt = sum(sv) if len(sv) >= 11 else (sum(av) if len(av) >= 10 else None)
+                per_obs[e] = {"pcp": amt, "ty": obs_type(hrs, asos) if amt and amt >= 0.01 else None}
+            # --- snowfall: volunteer reports dated d cover ~7 AM d-1 to 7 AM d
+            reps = [r["snow"] for r in (daily.get(d.isoformat()) or {}).values() if r.get("snow") is not None]
+            ob["sn"] = round(sum(reps) / len(reps), 1) if reps else None
+            ob["p"] = round(sum(v["pcp"] for v in per_obs.values()), 2) if all(v["pcp"] is not None for v in per_obs.values()) else None
+            ob["ty"] = next((v["ty"] for v in per_obs.values() if v["ty"]), None)
+            replay = {"obs": ob, "f": {}}
+            snow_end = iso(datetime(d.year, d.month, d.day, 12, tzinfo=UTC))
+            for sid, S in srcs.items():
+                for L in range(0, 8):
+                    if not S.series.get(L) and not S.p12.get(L):
+                        continue
+                    a = [acc[(w, sid_st, sid, L)] for w in wins]
+                    fr = {}
+                    # hourly temperature
+                    for t in day_hours:
+                        fv, ovr = S.val(L, t, "tmp"), (asos.get(t) or {}).get("tmp")
+                        if fv is not None and ovr is not None:
+                            for x in a:
+                                x.add("t_ae", abs(fv - ovr)); x.add("t_e", fv - ovr); x.add("t_n")
+                    hi, lo = S.hilo(L, d)
+                    fr["hi"], fr["lo"] = hi, lo
+                    for k, fv in (("hi", hi), ("lo", lo)):
+                        if fv is not None and ob[k] is not None:
+                            for x in a:
+                                x.add(k + "_ae", abs(fv - ob[k])); x.add(k + "_e", fv - ob[k]); x.add(k + "_n")
+                    # precipitation periods
+                    pers = {e: S.period(L, e) for e in ends}
+                    pops = [p["pop"] for p in pers.values() if p["pop"] is not None]
+                    for e in ends:
+                        fp, op = pers[e], per_obs[e]
+                        if op["pcp"] is None:
+                            continue
+                        ow = op["pcp"] >= 0.01
+                        fw = fp["pcp"] >= 0.01 if fp["pcp"] is not None else (fp["pop"] >= 50 if fp["pop"] is not None else None)
+                        if fw is not None:
+                            for x in a:
+                                x.add("p_h" if fw and ow else "p_m" if ow else "p_f" if fw else "p_c")
+                        if fp["pcp"] is not None and (ow or fp["pcp"] >= 0.01):
+                            for x in a:
+                                x.add("pa_ae", abs(fp["pcp"] - op["pcp"])); x.add("pa_n")
+                        if fp["pop"] is not None:
+                            for x in a:
+                                x.add("b_se", (fp["pop"] / 100 - ow) ** 2); x.add("b_n")
+                            if 1 <= L <= 3:
+                                for w in wins:
+                                    b = rel[(w, sid_st, sid)][min(10, int(round(fp["pop"] / 10)))]
+                                    b[0] += 1; b[1] += ow
+                        if op["ty"] and fp["ty"]:
+                            for x in a:
+                                x.add("ty_ok", fp["ty"] == op["ty"]); x.add("ty_n")
+                    amts = [p["pcp"] for p in pers.values()]
+                    fr["p"] = round(sum(amts), 2) if all(v is not None for v in amts) else None
+                    fr["pop"] = max(pops) if pops else None
+                    fr["ty"] = next((p["ty"] for p in pers.values() if p["ty"]), None)
+                    # snowfall (24 h ending 7 AM)
+                    if S.sid == "nws":
+                        parts = [S.period(L, iso(parse_iso(snow_end) - timedelta(hours=12)))["snow"], S.period(L, snow_end)["snow"]]
+                        fs = sum(parts) if all(p is not None for p in parts) else None
+                    else:
+                        fs = S.agg(L, window_hours(snow_end, 24), "snow", sum)
+                    fr["sn"] = round(fs, 1) if fs is not None else None
+                    if fs is not None and ob["sn"] is not None and (fs >= 0.1 or ob["sn"] >= 0.1):
+                        for x in a:
+                            x.add("sn_ae", abs(fs - ob["sn"])); x.add("sn_e", fs - ob["sn"]); x.add("sn_n")
+                    g = S.gust(L, d)
+                    fr["g"] = round(g) if g is not None else None
+                    if g is not None and ob["g"] is not None:
+                        for x in a:
+                            x.add("g_ae", abs(g - ob["g"])); x.add("g_n")
+                    if any(v is not None for v in fr.values()) and L >= 1:
+                        replay["f"].setdefault(sid, {})[str(L)] = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in fr.items() if v is not None}
+            days_out[d.isoformat()][sid_st] = replay
+            d += timedelta(days=1)
+
+    m = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
+    for (w, s, src, L), x in acc.items():
+        o = x.out()
+        if o:
+            m[w][s][src][str(L)] = o
+    rl = defaultdict(lambda: defaultdict(dict))
+    for (w, s, src), bins in rel.items():
+        rl[w][s][src] = [[k * 10, n, round(wet / n, 3) if n else None] for k, (n, wet) in enumerate(bins)]
+    summary = {
+        "generated": iso(datetime.now(UTC)), "through": through.isoformat(),
+        "first": first_day.isoformat() if first_day else None,
+        "windows": {w: {"days": n, "start": (through - timedelta(days=n - 1)).isoformat() if n else (first_day.isoformat() if first_day else None)} for w, n in WINDOWS.items()},
+        "stations": [{"id": s["id"], "name": s["name"]} for s in config.STATIONS],
+        "sources": {k: {"name": v[0], "kind": v[1]} for k, v in config.SOURCES.items()},
+        "m": m, "rel": rl,
+    }
+    save(path("scores", "summary.json"), summary)
+    months = defaultdict(dict)
+    for dkey, v in days_out.items():
+        months[dkey[:7]][dkey] = v
+    for mo, v in months.items():
+        save(path("scores", "days", f"{mo}.json"), v)
+    save(path("scores", "index.json"), {"months": sorted(months), "through": through.isoformat()})
+    log(f"scored {len(days_out)} days through {through}")
+    return summary

@@ -1,0 +1,40 @@
+
+007
+FOUS53 KDTX 151939
+PFMDTX
+
+Point Forecast Matrices
+National Weather Service Detroit/Pontiac MI
+239 PM EST Tue Dec 15 2026
+
+MIZ070-160915-
+Mt. Clemens-Macomb MI
+42.61N  82.83W Elev. 577 ft
+239 PM EST Tue Dec 15 2026
+
+Date           12/15/26      Wed 12/16/26            Thu 12/17/26            Fri
+EST 3hrly      16 19 22 01 04 07 10 13 16 19 22 01 04 07 10 13 16 19 22 01 04 07
+UTC 3hrly      21 00 03 06 09 12 15 18 21 00 03 06 09 12 15 18 21 00 03 06 09 12
+
+Min/Max                       22          35          18          36          26
+Temp           34 30 28 27 24 23 28 34 34 27 24 21 20 22 30 35 35 32 31 30 27 27
+Dewpt          28 25 24 22 21 20 24 27 27 22 19 16 15 18 26 30 31 30 29 28 26 25
+Wind spd        6  4  4  4  4  4  5  8  6  5  5  4  3  4  6  9  6  3  3  3  4  5
+Wind gust                                                   19
+PoP 12hr                       5           0          10          20          20
+QPF 12hr                       0           0           0        0.02        0.01
+Snow 12hr                  00-00       00-00       00-00
+Rain                                                                     S
+Snow                                                      S  S  S  S  S  S
+
+
+Date           12/18  Sat 12/19/26  Sun 12/20/26  Mon 12/21/26  Tue 12/22/26
+EST 6hrly      13 19   01 07 13 19   01 07 13 19   01 07 13 19   01 07 13 19
+UTC 6hrly      18 00   06 12 18 00   06 12 18 00   06 12 18 00   06 12 18 00
+
+Max/Min           35      24    35      25    39      28    41      31    48
+Temp           35 29   28 25 34 29   29 28 37 36   33 30 39 36   36 35 45 45
+PoP 12hr           0       0     0      20    30       5     5       5    20
+
+$$
+

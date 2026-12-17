@@ -1,0 +1,4 @@
+{"properties":{"updateTime":"2026-12-17T03:12:00+00:00",
+"temperature":{"uom":"wmoUnit:degC","values":[{"validTime":"2026-12-17T03:00:00+00:00/PT2H","value":-5.0}]},
+"quantitativePrecipitation":{"uom":"wmoUnit:mm","values":[{"validTime":"2026-12-17T06:00:00+00:00/PT6H","value":3.048}]},
+"probabilityOfPrecipitation":{"values":[{"validTime":"2026-12-17T03:00:00+00:00/P1DT1H","value":40}]}}}
