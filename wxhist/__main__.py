@@ -7,7 +7,7 @@ from . import obs, forecasts, snapshots, score
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["backfill", "daily", "score", "snapshot", "climate"])
+    ap.add_argument("cmd", choices=["backfill", "daily", "score", "snapshot", "climate", "preview"])
     ap.add_argument("--days", type=int, default=365)
     ap.add_argument("--start", default="", help="YYYY-MM-DD, overrides --days")
     ap.add_argument("--end", default="", help="YYYY-MM-DD, default yesterday")
@@ -15,6 +15,10 @@ def main():
     a = ap.parse_args()
     skip = set(filter(None, a.skip.split(",")))
     today = datetime.now(UTC).date()
+    if a.cmd == "preview":
+        from . import preview
+        preview.run()
+        return
     if a.cmd == "climate":
         from . import climate
         climate.run()

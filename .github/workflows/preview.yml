@@ -1,0 +1,29 @@
+name: Demo data capture
+# Saves the live API responses for Macomb 48044 to the "preview" branch (one commit, replaced
+# each run) so the Claude artifact demo can replay real data. Kept off main to avoid bloat.
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WX_USER_AGENT: ${{ vars.WX_USER_AGENT || 'Clearsky-history/0.1 (personal weather app)' }}
+      WX_DATA_DIR: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m wxhist preview
+      - name: Publish to preview branch
+        run: |
+          cd out
+          git init -q -b preview
+          git config user.name "clearsky-bot"
+          git config user.email "clearsky-bot@users.noreply.github.com"
+          git add preview/capture.json
+          git commit -q -m "demo capture $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" preview
