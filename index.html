@@ -461,14 +461,14 @@ async function live(place){
   getJSON(`https://air-quality-api.open-meteo.com/v1/air-quality?${ll}&current=us_aqi,pm2_5&timezone=auto`),
   getJSON(`https://api.weather.gov/points/${(+lat).toFixed(4)},${(+lon).toFixed(4)}`),
   getJSON(`https://api.weather.gov/alerts/active?point=${(+lat).toFixed(4)},${(+lon).toFixed(4)}`)]);
- const [mdR,mhR,metR]=await Promise.allSettled([getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max,precipitation_probability_max&models=${MODELS}&forecast_days=8${U}`),getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&hourly=temperature_2m,precipitation,wind_gusts_10m,relative_humidity_2m,dew_point_2m,pressure_msl,cloud_cover&models=${MODELS}&forecast_days=8${U}`),getJSON(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${(+lat).toFixed(4)}&lon=${(+lon).toFixed(4)}`)]);
+ const [mdR,mhR,metR]=await Promise.allSettled([getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max,precipitation_probability_max&models=${MODELS}&forecast_days=8${U}`),getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&hourly=temperature_2m,precipitation,wind_gusts_10m,relative_humidity_2m,dew_point_2m,pressure_msl,cloud_cover,snowfall&models=${MODELS}&forecast_days=8${U}`),getJSON(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${(+lat).toFixed(4)}&lon=${(+lon).toFixed(4)}`)]);
  const h=fc.hourly;h.visibility=(h.visibility||[]).map(v=>fc.hourly_units?.visibility==='ft'?v*.3048:v);
  const D={src:'live',place,current:{time:fc.current?.time},hourly:h,fetchedAt:Date.now()};
  if(fc.minutely_15){const now=parse(fc.current.time);const ix=fc.minutely_15.time.findIndex(t=>parse(t)>now);if(ix>=0)D.minutely_15={time:fc.minutely_15.time.slice(ix,ix+8),precipitation:fc.minutely_15.precipitation.slice(ix,ix+8).map(v=>v??0)}}
  if(fc.daily?.sunrise)D.sunDays=fc.daily.sunrise.map((s,j)=>[clock(parse(s)),clock(parse(fc.daily.sunset[j]))]),D.sunDates=fc.daily.time;
  D.models={daily:{days:[]},now:{},nowT:null};
  if(mdR.status==='fulfilled'){const dd=mdR.value.daily;D.models.daily.days=dd.time;MODELS.split(',').forEach(m=>D.models.daily[m]=['temperature_2m_max','temperature_2m_min','precipitation_sum','snowfall_sum','wind_gusts_10m_max','precipitation_probability_max'].map(v=>dd[v+'_'+m]||dd.time.map(()=>null)))}
- if(mhR.status==='fulfilled'){const hh=mhR.value.hourly,nowMs=Date.now();let k=hh.time.findIndex(t=>parse(t).getTime()>nowMs);if(k<0)k=1;D.models.nowT=hh.time[k];MODELS.split(',').forEach(m=>D.models.now[m]=['temperature_2m','precipitation','wind_gusts_10m','relative_humidity_2m','dew_point_2m','pressure_msl','cloud_cover'].map(v=>hh[v+'_'+m]?.[k]??null));D.models.hourly={T:hh.time,t:{},d:{}};MODELS.split(',').forEach(m=>{D.models.hourly.t[m]=hh['temperature_2m_'+m];D.models.hourly.d[m]=hh['dew_point_2m_'+m]})}
+ if(mhR.status==='fulfilled'){const hh=mhR.value.hourly,nowMs=Date.now();let k=hh.time.findIndex(t=>parse(t).getTime()>nowMs);if(k<0)k=1;D.models.nowT=hh.time[k];MODELS.split(',').forEach(m=>D.models.now[m]=['temperature_2m','precipitation','wind_gusts_10m','relative_humidity_2m','dew_point_2m','pressure_msl','cloud_cover'].map(v=>hh[v+'_'+m]?.[k]??null));D.models.hourly={T:hh.time,t:{},d:{},p:{},g:{},s:{}};MODELS.split(',').forEach(m=>{const H=D.models.hourly;H.t[m]=hh['temperature_2m_'+m];H.d[m]=hh['dew_point_2m_'+m];H.p[m]=hh['precipitation_'+m];H.g[m]=hh['wind_gusts_10m_'+m];H.s[m]=hh['snowfall_'+m]})}
  if(metR.status==='fulfilled'){try{const mt=metnoToModel(metR.value);D.models.metno={days:mt.days,d:mt.d};D.models.now.metno=mt.now}catch{}}
  if(en.status==='fulfilled'){const eh=en.value.hourly,P=[],Tm=[];
   for(const k in eh){if(k==='time')continue;if(/^precipitation(_member\d+)?(_|$)/.test(k)&&!/probability/.test(k))P.push(eh[k]);else if(/^temperature_2m(_member\d+)?(_|$)/.test(k))Tm.push(eh[k])}
@@ -511,11 +511,19 @@ let D=null,win=0;const on={...CFG.graph};
 const DEF={name:'Macomb, MI',zip:'48044',lat:42.6442,lon:-82.8985,named:true};
 let place=store.get('wx-place2')||store.get('wx-default')||DEF;
 function applyPrimary(){const h=D.hourly;
- if(!h._mT){h._mT=h.temperature_2m.slice();h._mP=(h.precipitation_probability||h.time.map(()=>0)).slice();h._mD=h.dew_point_2m.slice();h._mR=h.relative_humidity_2m.slice()}
- h.temperature_2m=h._mT.slice();h.precipitation_probability=h._mP.slice();h.dew_point_2m=h._mD.slice();h.relative_humidity_2m=h._mR.slice();D._src=h.time.map(()=>'model');
+ if(!h._mT){h._mT=h.temperature_2m.slice();h._mP=(h.precipitation_probability||h.time.map(()=>0)).slice();h._mD=h.dew_point_2m.slice();h._mR=h.relative_humidity_2m.slice();h._mQ=h.precipitation.slice();h._mS=(h.snowfall||h.time.map(()=>0)).slice();h._mRn=(h.rain||h.time.map(()=>0)).slice();h._mG=h.wind_gusts_10m.slice();h._mC=h.weather_code.slice()}
+ h.temperature_2m=h._mT.slice();h.precipitation_probability=h._mP.slice();h.dew_point_2m=h._mD.slice();h.relative_humidity_2m=h._mR.slice();h.precipitation=h._mQ.slice();h.snowfall=h._mS.slice();h.rain=h._mRn.slice();h.wind_gusts_10m=h._mG.slice();h.weather_code=h._mC.slice();D._amtSrc=h.time.map(()=>'model');D._src=h.time.map(()=>'model');
  if(CFG.primary==='blend'&&D.models?.hourly?.T){const B=D.models.hourly,ix={};B.T.forEach((t,k)=>ix[t]=k);
   h.time.forEach((t,i)=>{const k=ix[t];if(k==null)return;const tv=Object.values(B.t).map(a=>a?.[k]).filter(v=>v!=null),dv=Object.values(B.d).map(a=>a?.[k]).filter(v=>v!=null);if(tv.length<3)return;
-   h.temperature_2m[i]=+(tv.reduce((a,b)=>a+b,0)/tv.length).toFixed(1);if(dv.length>=3)h.dew_point_2m[i]=+(dv.reduce((a,b)=>a+b,0)/dv.length).toFixed(1);D._src[i]='blend'})}
+   h.temperature_2m[i]=+(tv.reduce((a,b)=>a+b,0)/tv.length).toFixed(1);if(dv.length>=3)h.dew_point_2m[i]=+(dv.reduce((a,b)=>a+b,0)/dv.length).toFixed(1);D._src[i]='blend';
+   // rain/snow amounts, type and gusts from the same 5-model average (scored better than the single default model)
+   const av=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null,col=o=>Object.values(o||{}).map(a=>a?.[k]).filter(v=>v!=null);
+   const pv=col(B.p);if(pv.length>=3){const p=av(pv);const sp=Object.keys(B.p).filter(m=>B.p[m]?.[k]!=null&&B.s?.[m]?.[k]!=null);
+    const qs=sp.reduce((x,m)=>x+B.p[m][k],0),ss=sp.reduce((x,m)=>x+B.s[m][k],0),frac=qs>0?Math.min(1,ss/7/qs):((h._mS[i]||0)>0?1:0);
+    h.precipitation[i]=+p.toFixed(3);h.snowfall[i]=+(p*frac*7).toFixed(2);h.rain[i]=+(p*(1-frac)).toFixed(3);D._amtSrc[i]='blend';
+    if(p<.005&&h.weather_code[i]>=51)h.weather_code[i]=(h.cloud_cover?.[i]??80)>=70?3:2;
+    else if(p>=.005&&h.weather_code[i]<51)h.weather_code[i]=frac>=.5?(p>=.1?73:71):(p>=.1?63:61)}
+   const gv=col(B.g);if(gv.length>=3)h.wind_gusts_10m[i]=+av(gv).toFixed(1)})}
  if(!['nws','blend'].includes(CFG.primary)||!D.nws?.length)return;
  const blendOn=CFG.primary==='blend';
  const m={};D.nws.forEach(p=>m[p.start]=p);const cur=D.current?.time?parse(D.current.time):new Date();let ci=0;h.time.forEach((t,i)=>{if(parse(t)<=cur)ci=i});
@@ -603,7 +611,7 @@ function rHero(){
  $('nowT').textContent=T(t)+'°';$('nowC').textContent=D._ty[i]?TY[D._ty[i]][0]:NAME[c]||'';
  $('nowSub').textContent=`Feels like ${T(D._fl[i])}° · Low next 12 hr ${T(Math.min(...h.temperature_2m.slice(i,i+13)))}°`;
  const s=summary(i+1,Math.min(h.time.length,i+25)),conf=confOf(s.rng);
- $('nowChips').innerHTML=[`<a class="chip" href="#metric-wind">Wind <b>${card(h.wind_direction_10m[i])} ${W(w)}</b>, gusts <b>${W(g)}</b></a>`,`<a class="chip" href="#metric-humidity">Humidity <b>${rh}%</b></a>`,conf?`<a class="chip" href="#sources">Confidence <b>${conf}</b></a>`:'',D._agree?`<a class="chip" href="#validate">Model vs NWS <b>${TD(D._agree.mae)}°</b> avg</a>`:'',CFG.badges&&D._src?.[i+1]==='nws'?'<a class="chip" href="#sources">Temps: <b>NWS official</b></a>':CFG.badges&&D._src?.[i+1]==='blend'?'<a class="chip" href="#history">Temps: <b>5-model blend</b></a>':''].join('');
+ $('nowChips').innerHTML=[`<a class="chip" href="#metric-wind">Wind <b>${card(h.wind_direction_10m[i])} ${W(w)}</b>, gusts <b>${W(g)}</b></a>`,`<a class="chip" href="#metric-humidity">Humidity <b>${rh}%</b></a>`,conf?`<a class="chip" href="#sources">Confidence <b>${conf}</b></a>`:'',D._agree?`<a class="chip" href="#validate">Model vs NWS <b>${TD(D._agree.mae)}°</b> avg</a>`:'',CFG.badges&&D._src?.[i+1]==='nws'?'<a class="chip" href="#sources">Temps: <b>NWS official</b></a>':CFG.badges&&D._src?.[i+1]==='blend'?'<a class="chip" href="#history">Forecast: <b>5-model blend</b></a>':''].join('');
  $('headline').textContent=s.first<0?'Dry for the next 24 hours.':sentence(s);
  const chips=[];
  if(s.tot>0||s.rng)chips.push(`<a class="chip" href="#metric-precip">Next 24 hr <b>${P(s.tot)}</b>${s.rng&&s.rng[2]>=.01?` · range <b>${Pn(s.rng[0])} to ${P(s.rng[2])}</b>`:''}</a>`);
@@ -1534,7 +1542,7 @@ V.settings=()=>{const def=store.get('wx-default')||DEF;
   ${row('Saved locations',`<div class="chipsel">${CFG.saved.map((p,k)=>`<button data-goloc="${k}">${esc(p.name)}</button><button data-delloc="${k}" aria-label="Remove ${esc(p.name)}">×</button>`).join('')||'<span class="meta">None yet</span>'}</div><div class="rctl"><button class="ib" id="addLoc">Save current location</button></div>`,'Up to 12')}</section>
  </div><div style="display:grid;gap:16px;align-content:start">
  <section class="card"><h2>Forecast data</h2>
-  ${row('Primary source, days 1 to 7',segC('primary',[['blend','5-model blend + NWS chances'],['nws','NWS official'],['model','Model only']]),'Blend averages the European, US, NOAA blend, Canadian and German models for temperature and dew point, and uses the NWS for rain and snow chances. In a year of local scoring it beat every single source on temperature. Amounts, type and the 15-minute timeline always come from the model.')}
+  ${row('Primary source, days 1 to 7',segC('primary',[['blend','5-model blend + NWS chances'],['nws','NWS official'],['model','Model only']]),'Blend averages the European, US, NOAA blend, Canadian and German models for temperature, dew point, rain and snow amounts, rain-or-snow type and gusts, and uses the NWS for rain and snow chances. In local scoring it beat every single source on temperature, rain and snow calls and gusts. The 15-minute timeline comes from the default model.')}
   ${row('Snow ratio',segC('snowMethod',[['kuchera','Kuchera (temperature-based)'],['10','10:1'],['7','7:1 (raw model)']]))}
   ${row('Refresh while open',segC('refresh',[['15','15 min'],['30','30 min'],['60','60 min'],['0','Manual']]))}</section>
  <section class="card"><h2>Radar</h2>${row('Default layer',segC('radarLayer',[['refl','Reflectivity'],['type','Precipitation type']]))}${row('Animation speed',segC('radarSpeed',[['1000','Slow'],['650','Normal'],['350','Fast']]))}
