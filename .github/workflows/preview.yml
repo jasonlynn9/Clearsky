@@ -24,6 +24,6 @@ jobs:
           git init -q -b preview
           git config user.name "clearsky-bot"
           git config user.email "clearsky-bot@users.noreply.github.com"
-          git add preview/capture.json
+          git add preview/capture.json preview/county_monthly.json
           git commit -q -m "demo capture $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" preview

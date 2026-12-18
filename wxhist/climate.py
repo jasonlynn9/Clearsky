@@ -204,3 +204,13 @@ def run():
             out["errors"].append(f"{st['id']}: {e}"); log("climate station", st["id"], "failed", e)
     save(path("climate", "summary.json"), out)
     return out
+
+
+def monthly_export():
+    """Monthly county values since 1895 (for analysis and the demo), saved next to the demo capture."""
+    from .common import save, path
+    out = {"county": COUNTY, "generated": datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ")}
+    for p in ("tavg", "tmax", "tmin", "pcp"):
+        out[p] = cag_series("county", COUNTY, p, 1, 0, 1895)
+    save(path("preview", "county_monthly.json"), out)
+    log("county monthly saved", len(out["tavg"]), "months")

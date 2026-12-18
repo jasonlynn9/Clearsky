@@ -16,8 +16,9 @@ def main():
     skip = set(filter(None, a.skip.split(",")))
     today = datetime.now(UTC).date()
     if a.cmd == "preview":
-        from . import preview
+        from . import preview, climate
         preview.run()
+        climate.monthly_export()
         return
     if a.cmd == "climate":
         from . import climate
