@@ -21,7 +21,7 @@ def run():
         "pt": f"https://api.weather.gov/points/{p4}",
         "al": f"https://api.weather.gov/alerts/active?point={p4}",
         "md": f"https://api.open-meteo.com/v1/forecast?{ll}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max,precipitation_probability_max&models={MODELS}&forecast_days=8{U}",
-        "mh": f"https://api.open-meteo.com/v1/forecast?{ll}&hourly=temperature_2m,precipitation,wind_gusts_10m,relative_humidity_2m,dew_point_2m,pressure_msl,cloud_cover&models={MODELS}&forecast_days=8{U}",
+        "mh": f"https://api.open-meteo.com/v1/forecast?{ll}&hourly=temperature_2m,precipitation,wind_gusts_10m,relative_humidity_2m,dew_point_2m,pressure_msl,cloud_cover,snowfall&models={MODELS}&forecast_days=8{U}",
         "pm": f"https://api.open-meteo.com/v1/forecast?{ll}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum&past_days=45&forecast_days=1{U}",
         "met": f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={LAT:.4f}&lon={LON:.4f}",
     }

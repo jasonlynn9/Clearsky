@@ -160,7 +160,8 @@ class Source:
             self.snow_ratio = 7.0
         elif sid == "clearsky_blend":
             # What the app shows with its default "blend" setting: 5-model average temperatures,
-            # NWS chances when a snapshot exists, Open-Meteo best-match amounts, types and gusts.
+            # amounts, rain/snow split and gusts (since Dec 18, 2026; before that amounts and gusts were
+            # best-match), plus NWS chances when a snapshot exists.
             bl = Source("blend", st, cache)
             grid = by_lead(_issues("snap", "nws_grid", st), "h")
             best = cache.setdefault(("m", "om:best_match", st), load_model("best_match", st))
@@ -171,8 +172,9 @@ class Source:
                     tmp = b.get("tmp", m.get("tmp"))
                     if tmp is None and m.get("pcp") is None:
                         continue
-                    s[t] = {"tmp": tmp, "pop": g.get("pop"), "pcp": m.get("pcp"), "snow": m.get("snow"),
-                            "gust": m.get("gust", b.get("gust")), "wc": m.get("wc", b.get("wc"))}
+                    pick = lambda k: b.get(k) if b.get(k) is not None else m.get(k)
+                    s[t] = {"tmp": tmp, "pop": g.get("pop"), "pcp": pick("pcp"), "snow": pick("snow"),
+                            "gust": pick("gust"), "wc": m.get("wc", b.get("wc"))}
                 self.series[L] = s
             self.snow_ratio = 7.0
         elif sid == "clearsky":
