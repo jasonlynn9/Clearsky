@@ -1404,8 +1404,83 @@ const SRCL={ecmwf_ifs025:'ECMWF (European center)',gfs_seamless:'GFS (US global)
 let VP='now';
 const typeFromText=t=>{t=(t||'').toLowerCase();const o=[];if(/freezing/.test(t))o.push('frz rain');if(/sleet/.test(t))o.push('sleet');if(/snow/.test(t))o.push('snow');if(/rain|showers|drizzle/.test(t)&&!/freezing/.test(t))o.push('rain');return o.join(', ')||'none'};
 function modelDaily(m,key){const M=D.models?.[m==='metno'?'metno':'daily'];if(!M)return null;const days=m==='metno'?M.days:M.days,arr=m==='metno'?M.d:M[m];if(!arr)return null;const i=days.indexOf(key);if(i<0)return null;return arr.map(a=>a?.[i]??null)}
+/* ================= track record: scores and heatmaps on the Validate tab ================= */
+(()=>{const st=document.createElement('style');st.textContent=`
+#valTbl th:first-child,#valTbl td:first-child,.hm th:first-child,.hm td:first-child{position:sticky;left:0;background:var(--card);z-index:1}
+.hm{border-collapse:separate;border-spacing:3px;font-size:13px;min-width:100%}
+.hm th{font-size:11px;font-weight:600;color:var(--mute);text-align:center;padding:2px 4px;vertical-align:bottom}
+.hm th:first-child{text-align:left}
+.hm td{text-align:center;padding:6px 4px;border-radius:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hm td:first-child{text-align:left;white-space:normal;min-width:120px;max-width:170px;font-weight:600;padding-left:2px}
+.hm td.na{color:var(--mute);background:var(--hover)}
+.hm td.sh{opacity:.55}
+.hm tr.me td:first-child{color:#e8590c}
+.hm .ov{font-weight:800;font-size:14px}
+.sb{display:inline-block;margin-top:3px;padding:1px 6px;border-radius:8px;font-size:11px;font-weight:800;color:#0f1b2d}
+.vtabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
+.hmleg{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);margin-top:6px}
+.hmleg i{display:inline-block;width:90px;height:10px;border-radius:5px;background:linear-gradient(90deg,hsl(0 65% 72%),hsl(50 75% 72%),hsl(120 45% 65%))}
+`;document.head.appendChild(st)})();
+const VS={st:'MTC',win:'90',lead:1,view:'card',met:'hi',brk:'tb'};
+const APPKEY=()=>CFG.primary==='blend'?'clearsky_blend':CFG.primary==='nws'?'clearsky':'om:best_match';
+const SCOREKEY=k=>k==='clearsky'?APPKEY():k==='nws'||k==='metno'?k:'om:'+k;
+const VMET=[...HMET.map(m=>m.slice()),['pa','Amount miss','Average miss on 12-hour rain and melted snow, when either the forecast or reality was wet',v=>Pn(v[0])+(isMM()?' mm':' in'),-1,10]];
+VMET.splice(4,0,VMET.pop());
+const nOf=(k,v)=>!v?0:k==='p'?v[4]:['t','hi','lo','sn'].includes(k)?v[2]:v[1];
+const heat=p=>p==null?'':`background:light-dark(hsl(${Math.round(p*1.2)} ${p>40&&p<60?75:60}% 78%),hsl(${Math.round(p*1.2)} 40% 26%))`;
+const SHORT={nws:'NWS official',nws_grid:'NWS app (hourly grid)',metno:'MET Norway',clearsky_blend:'Clearsky · blend',clearsky:'Clearsky · NWS setting',blend:'5-model average',
+ 'om:best_match':'Open-Meteo best match','om:ecmwf_ifs025':'ECMWF','om:gfs_seamless':'GFS','om:ncep_nbm_conus':'NBM','om:gem_seamless':'GEM','om:icon_seamless':'ICON'};
+const vsName=k=>(SHORT[k]||srcName(k))+(k===APPKEY()?' ★':'');
+/* points: within one column, best source 100, worst 0, linear in between */
+function colPoints(rows,get,dir,minN){const vals=rows.map(r=>{const x=get(r);return x&&x.n>=minN&&x.v!=null?x.v:null});const ok=vals.filter(v=>v!=null);if(ok.length<2)return vals.map(()=>null);
+ const best=dir>0?Math.max(...ok):Math.min(...ok),worst=dir>0?Math.min(...ok):Math.max(...ok);return vals.map(v=>v==null?null:best===worst?50:Math.round(100*(v-worst)/(best-worst)))}
+function vsRows(){const M=HX.data?.m?.[VS.win]?.[VS.st]||{};const order=['clearsky_blend','clearsky','nws','nws_grid','blend','om:ncep_nbm_conus','om:ecmwf_ifs025','om:gfs_seamless','om:gem_seamless','om:icon_seamless','metno','om:best_match'];
+ return order.filter(k=>M[k]&&(k!=='om:best_match'||APPKEY()===k)).concat(Object.keys(M).filter(k=>!order.includes(k))).map(k=>({k,all:M[k]}))}
+/* overall score per source at a lead, from the variable columns */
+function vsScore(rows,L){const cols=VMET.map(([k,,,,dir,minN])=>colPoints(rows,r=>{const v=r.all[String(L)]?.[k];return v?{v:metVal(k,v),n:nOf(k,v)}:null},dir,minN));
+ return rows.map((r,i)=>{const p=cols.map(c=>c[i]).filter(x=>x!=null);return{k:r.k,pts:cols.map(c=>c[i]),ov:p.length>=4?Math.round(p.reduce((a,b)=>a+b,0)/p.length):null,cov:p.length}})}
+const scoreBadge=(k,L)=>{if(!HX.data)return'';const rows=vsRows(),s=vsScore(rows,L).find(x=>x.k===SCOREKEY(k));return s?.ov==null?'':`<br><span class="sb" style="${heat(s.ov)}" title="Track record at this lead time, ${VS.win==='all'?'all history':'last '+VS.win+' days'}">${s.ov}</span>`};
+const chip=(id,list,cur)=>`<div class="chipsel" id="${id}">${list.map(([k,l])=>`<button data-v="${k}" aria-pressed="${String(k)===String(cur)}">${l}</button>`).join('')}</div>`;
+const LEADS=[[0,'Today'],[1,'1 day'],[2,'2 days'],[3,'3 days'],[4,'4 days'],[5,'5 days'],[6,'6 days'],[7,'7 days']];
+function vsShort(rows){const t=rows.map(r=>nOf('t',r.all[String(VS.lead)]?.t)||nOf('t',r.all['1']?.t)),mx=Math.max(...t,1);return rows.map((r,i)=>t[i]<mx*.25)}
+function vsHTML(){if(!HX.data)return`<p class="meta">${HX.err?HX.err==='setup'?'Set the history data address in Settings to see track records.':'Couldn\'t load the forecast history ('+esc(HX.err)+').':'Loading track records…'}</p>`;
+ const rows=vsRows();if(!rows.length)return'<p class="meta">No scores for this station and period yet.</p>';
+ const short=vsShort(rows),me=APPKEY(),win=HX.data.windows?.[VS.win];
+ let o=chip('vsView',[['card','Scorecard'],['lead','By days ahead'],['cond','By conditions']],VS.view)+
+  `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">${chip('vsSt',HX.data.stations.map(s=>[s.id,s.id==='MTC'?'Selfridge':'Detroit Metro']),VS.st)}${chip('vsWin',[['30','30 days'],['90','90 days'],['365','1 year'],['all','All']],VS.win)}</div>`;
+ if(VS.view!=='lead')o+=`<div style="margin-top:6px">${chip('vsLead',LEADS,VS.lead)}</div>`;
+ else o+=`<div style="margin-top:6px">${chip('vsMet',VMET.map(m=>[m[0],m[1]]),VS.met)}</div>`;
+ if(VS.view==='cond')o+=`<div style="margin-top:6px">${chip('vsBrk',[['tb','Temperature range'],['hs','Season'],['pb','Rain or snow size'],['gb','Wind strength']],VS.brk)}</div>`;
+ let head='',body='',expl='';
+ if(VS.view==='card'){const sc=vsScore(rows,VS.lead);
+  head=`<tr><th>Source</th><th>Overall</th>${VMET.map(m=>`<th title="${esc(m[2])}">${m[1].replace(' miss','')}<br><span style="font-weight:400">${m[4]>0?'↑ better':'↓ better'}</span></th>`).join('')}</tr>`;
+  body=rows.map((r,i)=>{const s=sc[i],L=r.all[String(VS.lead)]||{};return`<tr class="${r.k===me?'me':''}"><td>${esc(vsName(r.k))}${short[i]?'<br><span class="meta" style="font-weight:400">short record</span>':''}</td><td class="ov ${s.ov==null?'na':''}" style="${heat(s.ov)}">${s.ov??'—'}</td>${VMET.map(([k,,,f],j)=>{const v=L[k],p=s.pts[j];return v?`<td class="${short[i]?'sh':''}" style="${heat(p)}" title="${esc(srcName(r.k))}: ${nOf(k,v)} samples${p!=null?', '+p+' of 100 points':''}">${f(v)}</td>`:'<td class="na">—</td>'}).join('')}</tr>`}).join('');
+  const words=rows.map((r,i)=>{const s=sc[i];const good=VMET.filter((m,j)=>s.pts[j]!=null&&s.pts[j]>=80).map(m=>m[1].replace(' miss','').toLowerCase()),bad=VMET.filter((m,j)=>s.pts[j]!=null&&s.pts[j]<=20).map(m=>m[1].replace(' miss','').toLowerCase());
+   return good.length||bad.length?`<li><b>${esc(vsName(r.k))}</b>: ${good.length?'strong on '+good.join(', '):''}${good.length&&bad.length?'; ':''}${bad.length?'weak on '+bad.join(', '):''}.</li>`:''}).join('');
+  expl=`${words?`<h3 style="margin:14px 0 4px;font-size:15px">Where each one excels and lags</h3><ul style="margin:0;padding-left:18px;font-size:14px">${words}</ul>`:''}
+  <p class="meta">Each colored cell is ranked against the other sources in its column: the best gets 100 points (green), the worst 0 (red). Overall is the average of a source's points. ★ is what Clearsky shows with your current setting (${CFG.primary==='blend'?'blend':CFG.primary==='nws'?'NWS':'model'}). Faded rows have a much shorter record than the others, so their numbers come from fewer, more recent days.</p>`}
+ else if(VS.view==='lead'){const m=VMET.find(x=>x[0]===VS.met),[k,lab,desc,f,dir,minN]=m;
+  const cols=LEADS.map(([L])=>colPoints(rows,r=>{const v=r.all[String(L)]?.[k];return v?{v:metVal(k,v),n:nOf(k,v)}:null},dir,minN));
+  head=`<tr><th>Source</th>${LEADS.map(([,l])=>`<th>${l}</th>`).join('')}</tr>`;
+  body=rows.map((r,i)=>`<tr class="${r.k===me?'me':''}"><td>${esc(vsName(r.k))}</td>${LEADS.map(([L],j)=>{const v=r.all[String(L)]?.[k];return v?`<td class="${short[i]?'sh':''}" style="${heat(cols[j][i])}" title="${nOf(k,v)} samples">${f(v)}</td>`:'<td class="na">—</td>'}).join('')}</tr>`).join('');
+  expl=`<p class="meta">${esc(desc)}. Colors rank sources within each column, so you can see who holds up best as the forecast reaches further ahead. Numbers get worse to the right for everyone; what matters is who stays greener.</p>`}
+ else{const B=HX.data.buckets||{},br=VS.brk,isP=br==='pb';
+  const lbls=br==='tb'?(e=>[`Below ${T(e[0])}°`,...e.slice(0,-1).map((a,i)=>`${T(a)}–${T(e[i+1])}°`),`${T(e[e.length-1])}°+`])(B.tb||[10,32,50,70,85]):br==='pb'?(e=>[`Light (under ${e[0]})`,...e.slice(0,-1).map((a,i)=>`${a}–${e[i+1]} in`),`Heavy (${e[e.length-1]}+ in)`])(B.pb||[.1,.25,.5]):br==='gb'?(e=>[`Under ${e[0]} mph`,...e.slice(0,-1).map((a,i)=>`${a}–${e[i+1]} mph`),`${e[e.length-1]}+ mph`])(B.gb||[20,35]):(B.hs||['Winter','Spring','Summer','Fall']);
+  const get=(r,j)=>{const v=r.all[String(VS.lead)]?.[br]?.[j];return v?{v:isP?v[0]:v[0],n:v[1]}:null};
+  const cols=lbls.map((_,j)=>colPoints(rows,r=>get(r,j),isP?1:-1,isP?5:12));
+  const f=isP?(x=>Math.round(x*100)+'%'):br==='gb'?(x=>windV(x)+''):(x=>TD1(x)+'°');
+  head=`<tr><th>Source</th>${lbls.map(l=>`<th>${l}</th>`).join('')}</tr>`;
+  body=rows.map((r,i)=>`<tr class="${r.k===me?'me':''}"><td>${esc(vsName(r.k))}</td>${lbls.map((_,j)=>{const x=get(r,j);return x?`<td class="${short[i]?'sh':''}" style="${heat(cols[j][i])}" title="${x.n} samples">${f(x.v)}</td>`:'<td class="na">—</td>'}).join('')}</tr>`).join('');
+  expl=`<p class="meta">${br==='tb'?'Average miss on hourly temperature, split by what the thermometer actually read.':br==='hs'?'Average miss on daily highs and lows, split by season.':br==='pb'?'Share of wet 12-hour periods the source saw coming (said it would be wet), split by how much actually fell. Higher is better.':'Average miss on the day\'s peak gust ('+windU()+'), split by how strong the wind actually got.'} Columns with few samples (hover or long-press a cell to see the count) are less reliable.</p>`}
+ const unsc=Object.keys(HX.data.sources).filter(k=>!rows.find(r=>r.k===k)&&k!=='om:best_match');
+ const unTxt=unsc.length?`<p class="meta">Not scored yet: ${unsc.map(k=>esc(SHORT[k]||srcName(k))).join(', ')}. These are saved twice a day starting December 17, 2026 (they can't be recovered from archives), so scores appear once their forecast days have passed.</p>`:'';
+ return o+`<div style="overflow-x:auto;margin-top:10px"><table class="hm">${head}${body}</table></div><div class="hmleg">worst <i></i> best in column · ${win?.start?`scored ${esc(win.start)} to ${esc(HX.data.through)}`:''}</div>`+expl+unTxt}
+function vsWire(){const box=$('vsBox');if(!box)return;const set=(id,key,num)=>{const el=$(id);if(el)el.onclick=e=>{const b=e.target.closest('button');if(!b)return;VS[key]=num?+b.dataset.v:b.dataset.v;box.innerHTML=vsHTML();vsWire()}};
+ set('vsView','view');set('vsSt','st');set('vsWin','win');set('vsLead','lead',true);set('vsMet','met');set('vsBrk','brk')}
+
 V.validate=()=>{
- const cols=['clearsky','nws',...CFG.compare.slice(0,3)],names={clearsky:'Clearsky (shown)',nws:'NWS official',...SRC};
+ if(!CFG._cmpv2){CFG.compare=Object.keys(SRC);CFG._cmpv2=1;saveCFG()}histLoad();
+ const cols=['clearsky','nws',...Object.keys(SRC).filter(k=>CFG.compare.includes(k))],names={clearsky:'Clearsky (shown)',nws:'NWS official',...SRC};
  const days=D._days.slice(0,8);const per=[['now','Next hour'],...days.map((d,j)=>['d'+j,j===0?'Today':DOW[d.d.getDay()]+' '+d.d.getDate()])];
  if(!per.find(p=>p[0]===VP))VP='now';
  const thr={temp:CFG.threshold,pct:30,precip:.1,snow:1,gust:10,rh:15,pres:3,cloud:40};
@@ -1428,14 +1503,16 @@ V.validate=()=>{
  return{title:'Validate',sub:D.src==='snapshot'?'Real data captured '+clock(new Date(D.fetchedAt)):IS_DEMO?'Demo replay of real data':D.src==='live'?'Live':'Sample',prev:null,next:null,body:`<div class="vbody"><section class="card">
  <p class="lead" style="font-size:19px">${!live?'Validation needs real data; this view is showing sample values.':flags.length?`Sources disagree on ${flags.length} metric${flags.length>1?'s':''}: ${flags.join(', ').toLowerCase()}.`:'All sources agree within your thresholds for this period.'}</p>
  <div class="chipsel" id="valPer" style="margin-top:12px">${per.map(([k,l])=>`<button data-p="${k}" aria-pressed="${k===VP}">${l}</button>`).join('')}</div>
- <p class="meta" style="margin-top:10px">Compare up to 3 sources besides the NWS:</p>
- <div class="chipsel" id="valSrc">${Object.keys(SRC).map(k=>`<button data-s="${k}" aria-pressed="${CFG.compare.includes(k)}">${SRCL[k]}</button>`).join('')}</div>
- <div style="overflow-x:auto;margin-top:12px"><table class="ht"><thead><tr><th>Metric</th>${cols.map(c=>`<th>${names[c]}</th>`).join('')}<th>Spread</th></tr></thead><tbody>${body}</tbody></table></div>
- <p class="meta">${note} Rows turn amber when the spread passes your thresholds (temperature ${CFG.threshold}°F, set in Settings).</p>
+ <p class="meta" style="margin-top:10px">Sources to compare with Clearsky and the NWS (any number):</p>
+ <div class="chipsel" id="valSrc">${Object.keys(SRC).map(k=>`<button data-s="${k}" aria-pressed="${CFG.compare.includes(k)}">${SRCL[k]}</button>`).join('')}<button data-s="*all">All</button><button data-s="*none">None</button></div>
+ <div style="overflow-x:auto;margin-top:12px"><table class="ht" id="valTbl"><thead><tr><th>Metric</th>${cols.map(c=>`<th>${names[c]}${scoreBadge(c,VP==='now'?0:+VP.slice(1))}</th>`).join('')}<th>Spread</th></tr></thead><tbody>${body}</tbody></table></div>
+ <p class="meta">${note} Rows turn amber when the spread passes your thresholds (temperature ${CFG.threshold}°F, set in Settings). The colored number under each name is its track-record score for this many days ahead (0 to 100, see below).</p>
  <div class="rctl"><button class="ib" id="valCopy">Copy as CSV</button><span class="meta" id="valMsg"></span>${VP!=='now'?`<a class="ib" href="#day-${days[+VP.slice(1)].key.replace(/-/g,'')}">Open this day ›</a>`:''}</div></section>
+ <section class="card"><h2>Track record against what really happened</h2><p class="meta" style="margin-top:0">Every forecast is saved and checked against the airport weather station, radar-gauge rain totals and volunteer snow reports.</p><div id="vsBox">${vsHTML()}</div></section>
  <section class="card"><h2>How to read this</h2><ul style="font-size:15px"><li><b>Clearsky (shown)</b> is exactly what the app displays. With NWS as the primary source, its temperatures and chances match the NWS column by design.</li><li><b>NWS official</b> is forecaster-adjusted and the best single reference for days 1 to 7.</li><li><b>ECMWF, GFS, GEM, ICON</b> are raw computer models. <b>NBM</b> is NOAA's statistical blend of many models, the starting point for NWS forecasters. <b>MET Norway</b> is an independent service built on ECMWF.</li><li>AccuWeather and The Weather Channel need paid keys, so they are not included. Compare their apps by eye against this table.</li></ul></section></div>`,
  after:()=>{$('valPer').onclick=e=>{const b=e.target.closest('button');if(!b)return;VP=b.dataset.p;route(true)};
-  $('valSrc').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.s;if(CFG.compare.includes(k))CFG.compare=CFG.compare.filter(x=>x!==k);else{CFG.compare.push(k);if(CFG.compare.length>3)CFG.compare.shift()}saveCFG();route(true)};
+  $('valSrc').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.s;if(k==='*all')CFG.compare=Object.keys(SRC);else if(k==='*none')CFG.compare=[];else if(CFG.compare.includes(k))CFG.compare=CFG.compare.filter(x=>x!==k);else CFG.compare.push(k);saveCFG();route(true)};
+  vsWire();if(!HX.data&&!HX.err){const t=setInterval(()=>{if(HX.data||HX.err){clearInterval(t);const b=$('vsBox');if(b){b.innerHTML=vsHTML();vsWire();route(true)}}},400);setTimeout(()=>clearInterval(t),20000)}
   $('valCopy').onclick=async()=>{try{await navigator.clipboard.writeText(csv);$('valMsg').textContent='Copied'}catch{$('valMsg').textContent='Copy is blocked here'}}}};
 };
 
@@ -1464,7 +1541,7 @@ V.settings=()=>{const def=store.get('wx-default')||DEF;
   ${row('Options','<div class="chipsel">'+togC('radarAlerts','Show alert areas')+togC('radarAutoplay','Play loop on open')+'</div>')}</section>
  <section class="card" style="border:2px solid var(--rain)"><h2>Testing and validation</h2>
   ${row('Validation tab','<div class="chipsel">'+togC('validate','Show Validate in the menu')+togC('badges','Show where each number comes from')+'</div>','Validate puts Clearsky, the NWS and up to 3 other sources side by side.')}
-  ${row('Comparison sources (up to 3)','<div class="chipsel">'+Object.keys(SRC).map(k=>`<button data-cmp="${k}" aria-pressed="${CFG.compare.includes(k)}">${SRCL[k]}</button>`).join('')+'</div>')}
+  ${row('Comparison sources','<div class="chipsel">'+Object.keys(SRC).map(k=>`<button data-cmp="${k}" aria-pressed="${CFG.compare.includes(k)}">${SRCL[k]}</button>`).join('')+'</div>')}
   ${row('Flag temperature differences above',`<div class="rctl"><input type="range" id="setThr" min="1" max="10" value="${CFG.threshold}" aria-label="Temperature threshold"><b id="setThrV">${CFG.threshold}°F</b></div>`)}
   ${row('Forecast history data address',`<div class="rctl"><input id="setHist" aria-label="History data address" style="flex:1;min-width:200px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font-size:15px" placeholder="https://YOURNAME.github.io/clearsky/data/" value="${esc(CFG.histUrl||'')}"><button class="ib" id="setHistGo">Save</button></div>`,'Where the GitHub job publishes scores. Leave empty when the app itself runs from GitHub Pages.')}
   <div class="rctl"><a class="ib" href="#climate">Open Climate ›</a><a class="ib" href="#zoom">Why today? ›</a><a class="ib" href="#history">Open History ›</a><a class="ib" href="#validate">Open Validate ›</a><a class="ib" href="#sources">Data sources ›</a></div></section>
@@ -1473,7 +1550,7 @@ V.settings=()=>{const def=store.get('wx-default')||DEF;
   vb.onclick=async e=>{const b=e.target.closest('button');if(!b)return;
    if(b.dataset.set){let v=b.dataset.val;if(['refresh','radarSpeed'].includes(b.dataset.set))v=+v;setP(b.dataset.set,v);afterSet(b.dataset.set)}
    else if(b.dataset.tog){setP(b.dataset.tog,getP(b.dataset.tog)?0:1);if(b.dataset.tog.startsWith('graph.'))on[b.dataset.tog.slice(6)]=getP(b.dataset.tog);afterSet(b.dataset.tog)}
-   else if(b.dataset.cmp){const k=b.dataset.cmp;if(CFG.compare.includes(k))CFG.compare=CFG.compare.filter(x=>x!==k);else{CFG.compare.push(k);if(CFG.compare.length>3)CFG.compare.shift()}afterSet('compare')}
+   else if(b.dataset.cmp){const k=b.dataset.cmp;if(CFG.compare.includes(k))CFG.compare=CFG.compare.filter(x=>x!==k);else{CFG.compare.push(k)}afterSet('compare')}
    else if(b.dataset.goloc){pick({...CFG.saved[+b.dataset.goloc]});location.hash='now'}
    else if(b.dataset.delloc){CFG.saved.splice(+b.dataset.delloc,1);afterSet('saved')}
    else if(b.id==='addLoc'){if(CFG.saved.length<12&&!CFG.saved.some(p=>Math.abs(p.lat-place.lat)<1e-3&&Math.abs(p.lon-place.lon)<1e-3))CFG.saved.push({...place,name:D?.place?.name||place.name});afterSet('saved')}
