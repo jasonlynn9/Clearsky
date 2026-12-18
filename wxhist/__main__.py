@@ -19,6 +19,11 @@ def main():
         from . import preview, climate
         preview.run()
         climate.monthly_export()
+        try:  # climate summary alongside the capture, so the demo's Climate and Why-today pages match
+            from .common import save, path
+            save(path("preview", "climate_summary.json"), climate.run())
+        except Exception as e:
+            print("climate summary for preview failed:", e)
         return
     if a.cmd == "climate":
         from . import climate
