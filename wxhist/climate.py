@@ -107,6 +107,10 @@ def county():
     out["this_year"] = [{"m": mm, "tavg": m["tavg"].get(f"{cy}{mm:02d}"), "norm": norms[mm],
                          "pcp": m["pcp"].get(f"{cy}{mm:02d}"), "pnorm": pnorm[mm]} for mm in range(1, 13)]
     out["monthly_norms"] = {"tavg": norms, "pcp": pnorm}
+    try:
+        out["coupling"] = coupling(m)
+    except Exception as e:
+        log("climate coupling failed", e)
     return out
 
 
@@ -184,15 +188,100 @@ def station(st):
     metrics["snow"] = {"v": snow, "years": sy, "trend": trends(sy, snow), "recent": period_mean(sy, snow, 1991, 2020),
                        "early": period_mean(sy, snow, sy[0] if sy else 0, (sy[0] if sy else 0) + 29), "last10": mean(snow[-10:])}
     metrics["snow_cover"] = {"v": cover, "years": sy, "trend": trends(sy, cover), "recent": period_mean(sy, cover, 1991, 2020), "last10": mean(cover[-10:])}
+    daily = daily_table(by)
     top = lambda k, rev=True: sorted([(y, v) for y, v in zip(years, M[k]) if v is not None], key=lambda x: -x[1] if rev else x[1])[:5]
     return {"id": st["id"], "name": st["name"], "note": st["note"], "years": years, "first": first_year,
-            "m": metrics, "top": {"hot90": top("hot90"), "pcp": top("pcp"), "max1": top("max1"), "cold0": top("cold0"),
+            "m": metrics, "daily": daily, "top": {"hot90": top("hot90"), "pcp": top("pcp"), "max1": top("max1"), "cold0": top("cold0"),
                                     "frost_free_long": top("frost_free"), "tmean_warm": top("tmean")}}
+
+
+# ---------------- day-of-year normals and records ----------------
+def daily_table(by):
+    """365 entries (Feb 29 folded into Feb 28): 1991-2020 normal high/low/precip, smoothed over +/-7 days,
+    plus record high and low with the year they happened."""
+    ref = date(2001, 1, 1)
+    idx = lambda d: (date(2001, d.month, 28 if (d.month == 2 and d.day == 29) else d.day) - ref).days
+    sx, sn, sp = [[] for _ in range(365)], [[] for _ in range(365)], [[] for _ in range(365)]
+    rhi, rlo = [None] * 365, [None] * 365
+    for y, rows in by.items():
+        for d, tx, tn, pc, *_ in rows:
+            i = idx(d)
+            if tx is not None and (rhi[i] is None or tx > rhi[i][0] or (tx == rhi[i][0] and y > rhi[i][1])):
+                rhi[i] = [tx, y]
+            if tn is not None and (rlo[i] is None or tn < rlo[i][0] or (tn == rlo[i][0] and y > rlo[i][1])):
+                rlo[i] = [tn, y]
+            if 1991 <= y <= 2020:
+                if tx is not None: sx[i].append(tx)
+                if tn is not None: sn[i].append(tn)
+                if pc is not None: sp[i].append(pc)
+    raw = [[mean(a) for a in arr] for arr in (sx, sn, sp)]
+    def smooth(v):
+        out = []
+        for i in range(365):
+            w = [v[(i + k) % 365] for k in range(-7, 8) if v[(i + k) % 365] is not None]
+            out.append(round(sum(w) / len(w), 2) if w else None)
+        return out
+    nhi, nlo, npc = (smooth(v) for v in raw)
+    return {"base": "1991-2020", "nhi": nhi, "nlo": nlo, "npcp": [round(v, 3) if v is not None else None for v in npc],
+            "rhi": rhi, "rlo": rlo}
+
+
+# ---------------- month-by-month temperature vs precipitation link ----------------
+def coupling(m):
+    """Per calendar month: correlation between temperature and precipitation departures,
+    after removing each year's 31-year running mean (so long-term trends can't create a link)."""
+    import statistics
+    out = []
+    years = sorted({int(k[:4]) for k in m["tavg"]})
+    for mm in range(1, 13):
+        ys = [y for y in years if f"{y}{mm:02d}" in m["tavg"] and f"{y}{mm:02d}" in m["pcp"]]
+        t = [m["tavg"][f"{y}{mm:02d}"] for y in ys]
+        p = [math.log(m["pcp"][f"{y}{mm:02d}"] + 0.1) for y in ys]
+        def det(v):
+            return [v[i] - statistics.fmean([v[j] for j, yy in enumerate(ys) if abs(yy - y) <= 15]) for i, y in enumerate(ys)]
+        ta, pa = det(t), det(p)
+        n = len(ys)
+        if n < 30:
+            out.append(None); continue
+        r = statistics.correlation(ta, pa)
+        # warmest third vs coldest third: how much wetter (percent of normal precip)
+        pn = [m["pcp"][f"{y}{mm:02d}"] for y in ys]
+        order = sorted(range(n), key=lambda i: ta[i]); k = n // 3
+        avg = statistics.fmean(pn)
+        warm = statistics.fmean([pn[i] for i in order[-k:]]) / avg * 100
+        cold = statistics.fmean([pn[i] for i in order[:k]]) / avg * 100
+        z = 0.5 * math.log((1 + r) / (1 - r)) * math.sqrt(n - 3)
+        pval = math.erfc(abs(z) / math.sqrt(2))
+        out.append({"m": mm, "n": n, "r": round(r, 3), "p": float(f"{pval:.2g}"), "warm_pct": round(warm), "cold_pct": round(cold)})
+    return out
+
+
+def enso():
+    """Latest Oceanic Nino Index values (3-month running means) from NOAA CPC."""
+    txt = get("https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt", as_json=False, tries=3)
+    rows = []
+    for line in txt.splitlines()[1:]:
+        f = line.split()
+        if len(f) == 4:
+            rows.append({"season": f[0], "year": int(f[1]), "anom": float(f[3])})
+    last = rows[-1]
+    a = last["anom"]
+    state = "El Nino" if a >= 0.5 else "La Nina" if a <= -0.5 else "Neutral"
+    return {"latest": last, "state": state, "recent": rows[-8:], "source": "NOAA CPC Oceanic Nino Index"}
+
+
+def global_month():
+    """Latest monthly global land and ocean departure, and its rank among the same month in every year."""
+    g = cag_series("global", "globe", "land_ocean", 1, 0, 1850)
+    last = max(g)
+    same = sorted(((k, v) for k, v in g.items() if k[4:] == last[4:]), key=lambda x: -x[1])
+    rank = [k for k, _ in same].index(last) + 1
+    return {"ym": last, "anom_c": g[last], "rank": rank, "of": len(same), "base": "1901-2000"}
 
 
 def run():
     out = {"generated": datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ"), "stations": {}, "errors": []}
-    for name, fn in (("county", county), ("global", global_series)):
+    for name, fn in (("county", county), ("global", global_series), ("enso", enso), ("global_month", global_month)):
         try:
             out[name] = fn(); log("climate", name, "ok")
         except Exception as e:

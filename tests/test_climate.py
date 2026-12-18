@@ -6,6 +6,8 @@ from wxhist import climate
 
 def fake_get(url, params=None, **kw):
     r = random.Random(1)
+    if "oni.ascii" in url:
+        return "SEAS  YR   TOTAL   ANOM\n" + "\n".join(f"OND  {y}  26.00  {(-0.7 if y==2025 else 0.1):.2f}" for y in range(2015, 2026))
     if "county" in url:
         p = url.split("/")[-5]
         return {"data": {f"{y}{m:02d}": {"value": (2.5 + r.random()) if p == "pcp" else 25 + 45 * (1 - abs(m - 7) / 6) + (y - 1895) * .02 + r.gauss(0, 2)} for y in range(1895, 2026) for m in range(1, 13)}}
@@ -27,4 +29,6 @@ assert out["global"]["trend"]["all"]["per_decade"] > 0
 s = out["stations"]["MTC"]
 assert s["years"] == list(range(1950, 1960)), s["years"]
 assert s["m"]["frost_free"]["v"][0] and 100 < s["m"]["frost_free"]["v"][0] < 250, s["m"]["frost_free"]["v"]
+assert out["enso"]["state"] == "La Nina", out["enso"]
+assert len(out["county"]["coupling"]) == 12 and len(s["daily"]["rhi"]) == 365
 print("ok climate", c["trend"]["tavg"]["all"], s["m"]["hot90"]["v"][:3], s["m"]["snow"]["years"][:3])
