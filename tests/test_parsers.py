@@ -51,3 +51,13 @@ def test_snapshots():
 
 if __name__ == "__main__":
     test_snapshots(); print("ok test_snapshots")
+
+def test_pfm_old_all_caps():
+    """Archive products before about 2017 are all capitals; the parser must read both."""
+    t = open(f"{F}/pfm_dtx.txt").read()
+    a = forecasts.parse_pfm(t, "Mt. Clemens-Macomb")
+    b = forecasts.parse_pfm(t.upper(), "Mt. Clemens-Macomb")
+    assert a == b, (len(a["h"]), len(b["h"]))
+
+if __name__ == "__main__":
+    test_pfm_old_all_caps(); print("ok test_pfm_old_all_caps")

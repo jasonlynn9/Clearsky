@@ -11,7 +11,7 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-def get(url, params=None, tries=4, as_json=True, timeout=90):
+def get(url, params=None, tries=6, as_json=True, timeout=90):
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params, doseq=True)
     last = None
@@ -26,6 +26,9 @@ def get(url, params=None, tries=4, as_json=True, timeout=90):
                 return json.loads(txt) if as_json else txt
         except urllib.error.HTTPError as e:
             last = e
+            if e.code == 429:  # rate limited: wait out the minute window
+                time.sleep(65)
+                continue
             if e.code in (400, 404):
                 body = e.read().decode("utf-8", "replace")[:300]
                 raise RuntimeError(f"HTTP {e.code} for {url[:160]}: {body}") from None

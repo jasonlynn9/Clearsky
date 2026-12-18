@@ -63,14 +63,20 @@ def _one_model(model, st, a, b):
     save(p, data)
 
 
-def collect_models(start, end, workers=4):
+def _complete(model, st, a, b):
+    cur = load(path("fc", "om", model, st["id"], f"{a:%Y-%m}.json"))
+    return bool(cur) and cur.get("start", "").startswith(f"{a:%Y-%m}-01") and cur.get("n", 0) >= ((b - a).days + 1) * 24
+
+
+def collect_models(start, end, workers=2, skip_complete=False):
     from concurrent.futures import ThreadPoolExecutor
     from datetime import date
     today = date.today()
     # Always fetch whole calendar months so each month file covers the same span.
     full = [(a.replace(day=1), min((a.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1), today))
             for a, _ in months_between(start, end)]
-    jobs = [(m, st, a, b) for a, b in full for st in config.STATIONS for m in config.MODELS]
+    jobs = [(m, st, a, b) for a, b in full for st in config.STATIONS for m in config.MODELS
+            if not (skip_complete and b < today and _complete(m, st, a, b))]
     with ThreadPoolExecutor(workers) as ex:
         for k, _ in enumerate(ex.map(lambda j: _one_model(*j), jobs), 1):
             if k % 24 == 0:
@@ -84,7 +90,9 @@ ROWS = {"Temp": "tmp", "Dewpt": "dwp", "Wind spd": "wind", "Wind gust": "gust", 
         "Snow 12hr": "snow12", "Rain": "rain", "Rain shwrs": "rain", "Snow": "sn", "Snow shwrs": "sn",
         "Frz rain": "fzra", "Freezing rain": "fzra", "Sleet": "sleet", "Tstms": "tstm", "Drizzle": "rain",
         "Frz drzl": "fzra"}
-ISSUE_RE = re.compile(r"^(\d{3,4}) (AM|PM) (EST|EDT|CST|CDT) \w{3} (\w{3}) (\d{1,2}) (\d{4})", re.M)
+ROWS.update({"Snowshwrs": "sn", "Sprinkles": "rain", "Frz drizzle": "fzra", "Frz rain shwrs": "fzra"})
+ROWS_U = {k.upper(): v for k, v in ROWS.items()}
+ISSUE_RE = re.compile(r"^(\d{3,4}) (AM|PM) (EST|EDT|CST|CDT) \w{3} (\w{3}) (\d{1,2}) (\d{4})", re.M | re.I)
 MON = {m: k for k, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
 
 
@@ -94,9 +102,9 @@ def _issue_time(text):
         return None
     hm, ap, zone, mon, day, yr = m.groups()
     hm = hm.zfill(4)
-    hh, mm = int(hm[:2]) % 12 + (12 if ap == "PM" else 0), int(hm[2:])
-    off = {"EST": 5, "EDT": 4, "CST": 6, "CDT": 5}[zone]
-    return datetime(int(yr), MON[mon], int(day), hh, mm, tzinfo=UTC) + timedelta(hours=off)
+    hh, mm = int(hm[:2]) % 12 + (12 if ap.upper() == "PM" else 0), int(hm[2:])
+    off = {"EST": 5, "EDT": 4, "CST": 6, "CDT": 5}[zone.upper()]
+    return datetime(int(yr), MON[mon.title()], int(day), hh, mm, tzinfo=UTC) + timedelta(hours=off)
 
 
 def _tokens(line, start):
@@ -105,7 +113,7 @@ def _tokens(line, start):
 
 def _parse_table(lines, prev_time, issued, rec):
     """lines: one table starting at its 'Date' line. Fills rec in place, returns last column time."""
-    utc_line = next((l for l in lines if re.match(r"^UTC \dhrly", l)), None)
+    utc_line = next((l for l in lines if re.match(r"^UTC \dhrly", l, re.I)), None)
     if not utc_line:
         return prev_time
     cols = [(int(t), s, e) for t, s, e in _tokens(utc_line, 9)]
@@ -126,7 +134,7 @@ def _parse_table(lines, prev_time, issued, rec):
     ends = [e for _, _, e in cols]
     for line in lines:
         label = line[:data_start].strip()
-        key = ROWS.get(label)
+        key = ROWS_U.get(label.upper())
         if not key:
             continue
         for tok, s, e in _tokens(line, data_start):
@@ -165,12 +173,17 @@ def parse_pfm(text, point_name):
     issued = _issue_time(text)
     if not issued:
         return None
-    for seg in text.split("$$"):
-        if point_name not in seg:
+    for seg in re.split(r"\$\$|\n(?=[A-Z]{2}Z\d{3}[->])", text):
+        if point_name.upper() not in seg.upper():
             continue
         lines = seg.splitlines()
+        # Some old products list two points under one zone with no "$$" between them:
+        # keep only the lines from this point's name to the next point's name.
+        k0 = next((k for k, l in enumerate(lines) if point_name.upper() in l.upper()), 0)
+        k1 = next((k for k in range(k0 + 1, len(lines)) if re.match(r"^[A-Za-z .']+-[A-Za-z .']+ MI\s*$", lines[k])), len(lines))
+        lines = lines[k0:k1]
         rec = {"issued": iso(issued), "h": {}, "p12": {}}
-        starts = [k for k, l in enumerate(lines) if l.startswith("Date")] + [len(lines)]
+        starts = [k for k, l in enumerate(lines) if l[:4].upper() == "DATE"] + [len(lines)]
         last = None
         for a, b in zip(starts, starts[1:]):
             last = _parse_table(lines[a:b], last, issued, rec)

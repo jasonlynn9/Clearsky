@@ -25,11 +25,33 @@ def load_daily():
     return _months(["obs", "daily"])
 
 
-def load_model(model, st):
-    """-> {L: {iso: rec}}"""
+QC = []  # model months dropped as broken archive data
+
+
+def _lead_bias(js, asos, L):
+    t0 = parse_iso(js["start"])
+    errs = []
+    for k, v in enumerate(js["L"].get(L, {}).get("tmp", [])):
+        o = (asos.get(iso(t0 + k * H)) or {}).get("tmp")
+        if v is not None and o is not None:
+            errs.append(v - o)
+    return (sum(errs) / len(errs), len(errs)) if errs else (0, 0)
+
+
+def load_model(model, st, asos=None):
+    """-> {L: {iso: rec}}. Months whose temperatures are off by more than 8 degrees on average
+    against the station are treated as a broken archive and skipped (e.g. NBM, November 2024)."""
     by = defaultdict(dict)
+    if asos is None:
+        asos = _months(["obs", "asos", st])
     for f in sorted(glob.glob(os.path.join(config.DATA_DIR, "fc", "om", model, st, "*.json"))):
         js = load(f)
+        for L in list(js["L"]):
+            bias, n = _lead_bias(js, asos, L)
+            if n > 200 and abs(bias) > 8:
+                QC.append({"model": model, "station": st, "month": js["start"][:7], "lead": int(L), "bias": round(bias, 1)})
+                log(f"QC: dropping {model} {st} {js['start'][:7]} lead {L} (average error {bias:+.1f} degrees)")
+                del js["L"][L]
         t0 = parse_iso(js["start"])
         for L, cols in js["L"].items():
             L = int(L)
@@ -234,6 +256,7 @@ class Acc:
 
 
 def run(through=None):
+    QC.clear()
     today = datetime.now(UTC).date()
     through = through or today - timedelta(days=1)
     daily = load_daily()
@@ -254,6 +277,7 @@ def run(through=None):
         while d <= through:
             age = (through - d).days
             wins = [w for w, n in WINDOWS.items() if n is None or age < n]
+            wins.append(f"y{d.year}")  # per-year scores, for "is it getting better?"
             ob = {}
             # --- temperatures
             hi_h, lo_h = local_day_hours(d, 7, 19), local_day_hours(d - timedelta(days=1), 19, 32)
@@ -354,6 +378,8 @@ def run(through=None):
             m[w][s][src][str(L)] = o
     rl = defaultdict(lambda: defaultdict(dict))
     for (w, s, src), bins in rel.items():
+        if w.startswith("y"):
+            continue
         rl[w][s][src] = [[k * 10, n, round(wet / n, 3) if n else None] for k, (n, wet) in enumerate(bins)]
     summary = {
         "generated": iso(datetime.now(UTC)), "through": through.isoformat(),
@@ -361,7 +387,7 @@ def run(through=None):
         "windows": {w: {"days": n, "start": (through - timedelta(days=n - 1)).isoformat() if n else (first_day.isoformat() if first_day else None)} for w, n in WINDOWS.items()},
         "stations": [{"id": s["id"], "name": s["name"]} for s in config.STATIONS],
         "sources": {k: {"name": v[0], "kind": v[1]} for k, v in config.SOURCES.items()},
-        "m": m, "rel": rl,
+        "m": m, "rel": rl, "qc": QC,
     }
     save(path("scores", "summary.json"), summary)
     months = defaultdict(dict)

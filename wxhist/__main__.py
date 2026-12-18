@@ -38,7 +38,7 @@ def main():
             m_start = first if today.day > 8 else (first - timedelta(days=1)).replace(day=1)
             m_end, n_start = today, start
         steps = [("obs", lambda: obs.collect(start, end, stage4_points="stage4" not in skip)),
-                 ("models", lambda: forecasts.collect_models(m_start, m_end)),
+                 ("models", lambda: forecasts.collect_models(m_start, m_end, skip_complete=a.cmd == "backfill")),
                  ("nws", lambda: forecasts.collect_nws(n_start, min(end + timedelta(days=1), today)))]
         for name, fn in steps:
             if name in skip:
