@@ -33,8 +33,9 @@ SOURCES = {
     "nws": ("NWS official", "nws"),
     "nws_grid": ("NWS app forecast", "snapshot"),
     "metno": ("MET Norway", "snapshot"),
-    "clearsky": ("Clearsky (as shown)", "derived"),
-    "blend": ("Clearsky blend (5-model average)", "derived"),
+    "clearsky_blend": ("Clearsky, blend setting (default)", "derived"),
+    "clearsky": ("Clearsky, NWS setting", "derived"),
+    "blend": ("5-model average (raw)", "derived"),
     **{f"om:{k}": (v, "model") for k, v in MODELS.items()},
 }
 

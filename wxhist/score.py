@@ -158,6 +158,23 @@ class Source:
                     out[t] = r
                 self.series[L] = out
             self.snow_ratio = 7.0
+        elif sid == "clearsky_blend":
+            # What the app shows with its default "blend" setting: 5-model average temperatures,
+            # NWS chances when a snapshot exists, Open-Meteo best-match amounts, types and gusts.
+            bl = Source("blend", st, cache)
+            grid = by_lead(_issues("snap", "nws_grid", st), "h")
+            best = cache.setdefault(("m", "om:best_match", st), load_model("best_match", st))
+            for L in set(bl.series) | set(best):
+                s = {}
+                for t in set(bl.series.get(L, {})) | set(best.get(L, {})):
+                    b, m, g = bl.series.get(L, {}).get(t) or {}, best.get(L, {}).get(t) or {}, grid.get(L, {}).get(t) or {}
+                    tmp = b.get("tmp", m.get("tmp"))
+                    if tmp is None and m.get("pcp") is None:
+                        continue
+                    s[t] = {"tmp": tmp, "pop": g.get("pop"), "pcp": m.get("pcp"), "snow": m.get("snow"),
+                            "gust": m.get("gust", b.get("gust")), "wc": m.get("wc", b.get("wc"))}
+                self.series[L] = s
+            self.snow_ratio = 7.0
         elif sid == "clearsky":
             grid = by_lead(_issues("snap", "nws_grid", st), "h")
             best = cache.setdefault(("m", "om:best_match", st), load_model("best_match", st))
@@ -230,6 +247,14 @@ class Source:
 
 
 # ---------------- aggregation ----------------
+TB = (10, 32, 50, 70, 85)          # observed temperature edges, F: <10, 10-32, 32-50, 50-70, 70-85, 85+
+PB = (0.10, 0.25, 0.50)            # observed 12 h precip edges, in: .01-.10, .10-.25, .25-.50, .50+
+GB = (20, 35)                      # observed peak gust edges, mph: <20, 20-35, 35+
+def bucket(v, edges):
+    return sum(1 for e in edges if v >= e)
+SEASON = {12: 0, 1: 0, 2: 0, 3: 1, 4: 1, 5: 1, 6: 2, 7: 2, 8: 2, 9: 3, 10: 3, 11: 3}
+
+
 class Acc:
     def __init__(self):
         self.s = defaultdict(float)
@@ -252,6 +277,14 @@ class Acc:
         r["b"] = [round(s["b_se"] / s["b_n"], 3), int(s["b_n"])] if s["b_n"] else None
         r["ty"] = [round(s["ty_ok"] / s["ty_n"], 3), int(s["ty_n"])] if s["ty_n"] else None
         r["g"] = [round(s["g_ae"] / s["g_n"], 1), int(s["g_n"])] if s["g_n"] else None
+        # accuracy broken out by what actually happened
+        for key, nb, kind in (("tb", len(TB) + 1, "ae"), ("hs", 4, "ae"), ("gb", len(GB) + 1, "ae"), ("pb", len(PB) + 1, "hit")):
+            row = []
+            for i in range(nb):
+                n = s[f"{key}{i}_n"]
+                row.append(None if not n else [round(s[f"{key}{i}_{kind}"] / n, 3 if kind == "hit" else 2), int(n)])
+            if any(row):
+                r[key] = row
         return {k: v for k, v in r.items() if v}
 
 
@@ -314,14 +347,18 @@ def run(through=None):
                     for t in day_hours:
                         fv, ovr = S.val(L, t, "tmp"), (asos.get(t) or {}).get("tmp")
                         if fv is not None and ovr is not None:
+                            kb = f"tb{bucket(ovr, TB)}"
                             for x in a:
                                 x.add("t_ae", abs(fv - ovr)); x.add("t_e", fv - ovr); x.add("t_n")
+                                x.add(kb + "_ae", abs(fv - ovr)); x.add(kb + "_n")
                     hi, lo = S.hilo(L, d)
                     fr["hi"], fr["lo"] = hi, lo
                     for k, fv in (("hi", hi), ("lo", lo)):
                         if fv is not None and ob[k] is not None:
+                            ks = f"hs{SEASON[d.month]}"
                             for x in a:
                                 x.add(k + "_ae", abs(fv - ob[k])); x.add(k + "_e", fv - ob[k]); x.add(k + "_n")
+                                x.add(ks + "_ae", abs(fv - ob[k])); x.add(ks + "_n")
                     # precipitation periods
                     pers = {e: S.period(L, e) for e in ends}
                     pops = [p["pop"] for p in pers.values() if p["pop"] is not None]
@@ -334,6 +371,10 @@ def run(through=None):
                         if fw is not None:
                             for x in a:
                                 x.add("p_h" if fw and ow else "p_m" if ow else "p_f" if fw else "p_c")
+                            if ow:
+                                kp = f"pb{bucket(op['pcp'], PB)}"
+                                for x in a:
+                                    x.add(kp + "_hit", 1.0 if fw else 0.0); x.add(kp + "_n")
                         if fp["pcp"] is not None and (ow or fp["pcp"] >= 0.01):
                             for x in a:
                                 x.add("pa_ae", abs(fp["pcp"] - op["pcp"])); x.add("pa_n")
@@ -364,8 +405,10 @@ def run(through=None):
                     g = S.gust(L, d)
                     fr["g"] = round(g) if g is not None else None
                     if g is not None and ob["g"] is not None:
+                        kg = f"gb{bucket(ob['g'], GB)}"
                         for x in a:
                             x.add("g_ae", abs(g - ob["g"])); x.add("g_n")
+                            x.add(kg + "_ae", abs(g - ob["g"])); x.add(kg + "_n")
                     if any(v is not None for v in fr.values()) and L >= 1:
                         replay["f"].setdefault(sid, {})[str(L)] = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in fr.items() if v is not None}
             days_out[d.isoformat()][sid_st] = replay
@@ -388,6 +431,7 @@ def run(through=None):
         "stations": [{"id": s["id"], "name": s["name"]} for s in config.STATIONS],
         "sources": {k: {"name": v[0], "kind": v[1]} for k, v in config.SOURCES.items()},
         "m": m, "rel": rl, "qc": QC,
+        "buckets": {"tb": TB, "pb": PB, "gb": GB, "hs": ["Winter", "Spring", "Summer", "Fall"]},
     }
     save(path("scores", "summary.json"), summary)
     months = defaultdict(dict)
