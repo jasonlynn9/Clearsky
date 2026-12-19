@@ -257,14 +257,15 @@ class Source:
 
     def hilo(self, L, d):
         if self.sid == "nws":
-            # The forecast table's columns sit on fixed UTC hours, so the 7 PM / 7 AM local
-            # columns land at 8 PM / 8 AM local during daylight time. Accept either.
+            # The forecast table's columns sit on fixed UTC hours (00Z / 12Z), so their local hour depends on
+            # the office's time zone and daylight time. Accept the nearest evening / morning column.
             def pick(hours, k):
                 for hh in hours:
                     v = (self.p12.get(L, {}).get(iso(datetime(d.year, d.month, d.day, hh, tzinfo=tz_of(self.st)))) or {}).get(k)
                     if v is not None:
                         return v
-            return pick((19, 20), "mx"), pick((7, 8), "mn")
+            # Offices put these columns at different local hours (Detroit 7 PM / 7 AM, San Francisco 4 PM / 4 AM).
+            return pick((19, 20, 18, 21, 16, 17), "mx"), pick((7, 8, 6, 9, 4, 5), "mn")
         tz = tz_of(self.st)
         return (self.agg(L, local_day_hours(d, 7, 19, tz), "tmp", max),
                 self.agg(L, local_day_hours(d - timedelta(days=1), 19, 32, tz), "tmp", min))
