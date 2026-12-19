@@ -65,7 +65,11 @@ def load_model(model, st, asos=None):
 def _issues(kind, src, st):
     out = []
     for f in sorted(glob.glob(os.path.join(config.DATA_DIR, kind, src, st, "*.json"))):
-        out += load(f, [])
+        if f.endswith(".sealed.json"):  # licensed data: readable only with the repo secret
+            from .common import load_sealed
+            out += load_sealed(f, [], config.ACCUWEATHER_KEY)
+        else:
+            out += load(f, [])
     return sorted(out, key=lambda r: r["issued"])
 
 
@@ -436,6 +440,8 @@ def run(through=None):
                             x.add("g_ae", abs(g - ob["g"])); x.add("g_n")
                             x.add(kg + "_ae", abs(g - ob["g"])); x.add(kg + "_n")
                     if any(v is not None for v in fr.values()) and L >= 1:
+                        if sid == "accuweather":
+                            continue  # not republished; only aggregate scores
                         replay["f"].setdefault(sid, {})[str(L)] = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in fr.items() if v is not None}
             days_out[d.isoformat()][sid_st] = replay
             d += timedelta(days=1)

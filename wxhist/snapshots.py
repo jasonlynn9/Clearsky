@@ -153,7 +153,4 @@ def collect():
             log("metno", st["id"], "new" if _store("metno", st, parse_metno(js)) else "unchanged")
         except Exception as e:
             log("metno failed", st["id"], e)
-        try:
-            accuweather(st)
-        except Exception as e:
-            log("accuweather failed", st["id"], str(e).split("?")[0][:200])
+

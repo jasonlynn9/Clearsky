@@ -1,0 +1,32 @@
+name: AccuWeather trial collection
+# Runs every 2 hours until the developer trial ends (Jan 2, 2027). Data is sealed before commit.
+on:
+  schedule:
+    - cron: "41 */2 * * *"
+  workflow_dispatch:
+concurrency:
+  group: accuweather
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WX_USER_AGENT: ${{ vars.WX_USER_AGENT || 'Clearsky-history/0.1 (personal weather app)' }}
+      WX_ACCUWEATHER_KEY: ${{ secrets.ACCUWEATHER_KEY }}
+    steps:
+      - name: Stop after the trial
+        run: '[ "$(date -u +%Y%m%d)" -le 20270102 ] || { echo "Trial over"; exit 0; }'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m wxhist accu
+      - name: Save data
+        run: |
+          git config user.name "clearsky-bot"
+          git config user.email "clearsky-bot@users.noreply.github.com"
+          git add data/private data/snap
+          git diff --cached --quiet && exit 0
+          git commit -m "accuweather: $(date -u +%Y-%m-%dT%H:%MZ) (sealed)"
+          for i in 1 2 3 4; do git pull --rebase -X theirs && git push && break; sleep 7; done

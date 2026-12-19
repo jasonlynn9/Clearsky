@@ -115,3 +115,44 @@ class HourSeries:
                 cur.setdefault(t, {}).update({k: v for k, v in rec.items() if v is not None})
             save(p, dict(sorted(cur.items())))
         return len(rows)
+
+
+# ---------------- private (sealed) storage for licensed data ----------------
+# Some sources (AccuWeather) may not be republished. Their raw data is sealed with a key derived from
+# the repo secret before it is committed to this public repo; only aggregate scores are published.
+import base64 as _b64, hashlib as _hl, hmac as _hm, os as _os, gzip as _gz
+
+def _keys(secret):
+    k = _hl.sha256(("clearsky-private:" + secret).encode()).digest()
+    return _hl.sha256(k + b"enc").digest(), _hl.sha256(k + b"mac").digest()
+
+def _stream(key, nonce, n):
+    out, c = bytearray(), 0
+    while len(out) < n:
+        out += _hl.sha256(key + nonce + c.to_bytes(8, "big")).digest()
+        c += 1
+    return bytes(out[:n])
+
+def seal(obj, secret):
+    ek, mk = _keys(secret)
+    raw = _gz.compress(json.dumps(obj, separators=(",", ":")).encode())
+    nonce = _os.urandom(16)
+    ct = bytes(a ^ b for a, b in zip(raw, _stream(ek, nonce, len(raw))))
+    mac = _hm.new(mk, nonce + ct, "sha256").hexdigest()
+    return {"v": 1, "n": _b64.b64encode(nonce).decode(), "c": _b64.b64encode(ct).decode(), "m": mac}
+
+def unseal(box, secret):
+    ek, mk = _keys(secret)
+    nonce, ct = _b64.b64decode(box["n"]), _b64.b64decode(box["c"])
+    if not _hm.compare_digest(_hm.new(mk, nonce + ct, "sha256").hexdigest(), box["m"]):
+        raise ValueError("sealed file failed its integrity check (wrong key?)")
+    return json.loads(_gz.decompress(bytes(a ^ b for a, b in zip(ct, _stream(ek, nonce, len(ct))))))
+
+def load_sealed(p, default, secret):
+    box = load(p, None)
+    if box is None or not secret:
+        return default
+    return unseal(box, secret)
+
+def save_sealed(p, obj, secret):
+    save(p, seal(obj, secret))
