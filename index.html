@@ -919,7 +919,7 @@ function rDaily(){
  if(v!=='side')rOutlook();
 }
 [['hView','hourly',()=>rStrip()],['dView','daily',()=>rDaily()]].forEach(([id,k,fn])=>{const el=$(id);if(el)el.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b||!D)return;CFG.views={...(CFG.views||{}),[k]:b.dataset.v};saveCFG();try{fn()}catch(err){console.error(err)}$(id).querySelector(`button[data-v="${b.dataset.v}"]`)?.focus()})});
-{let rt=null,lw=innerWidth;addEventListener('resize',()=>{if(innerWidth===lw)return;lw=innerWidth;clearTimeout(rt);rt=setTimeout(()=>{if(!D)return;try{if(viewOf('hourly')==='chart')rStrip();if(viewOf('daily')==='chart')rDaily()}catch(e){console.error(e)}},150)})}
+{let rt=null,lw=innerWidth;addEventListener('resize',()=>{if(innerWidth===lw)return;lw=innerWidth;clearTimeout(rt);rt=setTimeout(()=>{if(!D)return;try{if(viewOf('hourly')!=='side')rStrip();if(viewOf('daily')!=='side')rDaily()}catch(e){console.error(e)}},150)})}
 
 /* one hour's facts, shared by the list and the chart */
 function hourFacts(i){
@@ -931,27 +931,33 @@ function hourFacts(i){
 const hourLab=s=>CFG.clock==='24'?pad(s.getHours())+':00':hr12(s);
 const dayLong=d=>`${DOWL[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}`;
 
+/* when large text or a narrow phone makes a list wider than its card, close the gaps, then drop the icons (the amount still names rain or snow) */
+function fitList(el){if(!el)return;el.classList.remove('tight','tighter');if(el.scrollWidth>el.clientWidth+1){el.classList.add('tight');if(el.scrollWidth>el.clientWidth+1)el.classList.add('tighter')}}
+
 /* ---------- hourly list ---------- */
 function rStripList(){
  const h=D.hourly,a=D._i0+1,b=Math.min(h.time.length,D._i0+49),n=b-a,show=hListAll?n:Math.min(n,12),today=parse(h.time[D._i0]).toDateString();
- let o='<div class="vl hl"><div class="r hdr" aria-hidden="true"><span>Time</span><span></span><span class="n">Temp</span><span class="n">Feels</span><span class="n">Chance</span><span class="n">Amount</span></div>';
+ let o='<div class="vl hl"><div class="r hdr" aria-hidden="true"><span>Time</span><span class="n">Temp</span><span class="n">Chance</span><span class="n">Amount</span></div>';
  for(let k=0;k<show;k++){const i=a+k,f=hourFacts(i);
   if(k===0||f.nd)o+=`<div class="day">${k===0&&f.s.toDateString()===today?'Today':dayLong(f.s)}</div>`;
-  o+=`<a class="r go" href="#hour-${hid(h.time[i])}" aria-label="${f.aria}"><span class="m">${hourLab(f.s)}</span>${icon(h.weather_code[i],(h.is_day?.[i]??1)===1,f.ty)}<span class="n b">${T(f.tp)}°</span><span class="n m">${T(f.fl)}°</span><span class="n pc${f.pp<20?' lo':''}">${f.pp}%</span><span class="n am">${f.amt||'<span class="m">0</span>'}</span></a>`}
+  o+=`<a class="r go" href="#hour-${hid(h.time[i])}" aria-label="${f.aria}"><span class="tm"><span>${hourLab(f.s)}</span>${icon(h.weather_code[i],(h.is_day?.[i]??1)===1,f.ty)}</span><span class="n"><b>${T(f.tp)}°</b><span class="sub">feels ${T(f.fl)}°</span></span><span class="n pc${f.pp<20?' lo':''}">${f.pp}%</span><span class="n">${f.amt?`<b>${f.amt}</b><span class="sub">${AMTLAB[f.ty]||'rain'}</span>`:'<span class="m">none</span>'}</span></a>`}
  o+='</div>';
  if(n>12)o+=`<button type="button" class="hmore" id="hMore" aria-expanded="${hListAll}">${hListAll?'Show fewer hours':`Show all ${n} hours`}</button>`;
- o+=`<p class="vkey">Feels: what the temperature feels like with wind and humidity. Chance: chance of rain or snow that hour. Amount: rain in ${isMM()?'mm':'inches'} of water, snow in ${isMM()?'cm':'inches'} on the ground.</p>`;
- $('strip').innerHTML=o;
+ o+=`<p class="vkey">Chance: chance of rain or snow that hour. Amount: rain as ${isMM()?'mm':'inches'} of water, snow as ${isMM()?'cm':'inches'} on the ground.</p>`;
+ $('strip').innerHTML=o;fitList($('strip').querySelector('.vl'));
  const m=$('hMore');if(m)m.onclick=()=>{hListAll=!hListAll;rStripList();$('hMore')?.focus()};
 }
 
 /* ---------- 10-day list ---------- */
-function dayFacts(d,j){const amt=dayAmt(d).replace(/^\./,'0.'),chance=dayChance(d)??0,name=j===0?'Today':`${DOW[d.d.getDay()]} ${d.d.getDate()}`;
- return{amt,chance,name,aria:`${j===0?'Today':dayLong(d.d)}: high ${T(d.hi)}, night low ${T(d.lo)}, ${chance} percent chance of rain or snow${amt?', '+amt:''}. Open day.`}}
+const AMTLAB={rain:'rain',drizzle:'drizzle',storm:'rain',snow:'snow',mix:'mix',sleet:'sleet',fzrain:'ice',fzdrizzle:'ice'};
+function dayAmtParts(d){if(d.ty==='snow'&&d.s>=.1)return[S(d.s),'snow'];if(d.p>=.01)return[P(d.p).replace(/^\./,'0.'),AMTLAB[d.ty]||'rain'];return null}
+function dayFacts(d,j){const ap=dayAmtParts(d),amt=ap?ap.join(' '):'',chance=dayChance(d)??0,name=j===0?'Today':`${DOW[d.d.getDay()]} ${d.d.getDate()}`;
+ return{ap,amt,chance,name,aria:`${j===0?'Today':dayLong(d.d)}: high ${T(d.hi)}, night low ${T(d.lo)}, ${chance} percent chance of rain or snow${amt?', '+amt:''}. Open day.`}}
 function rDailyList(){
  const ds=D._days;
- $('days').innerHTML='<div class="vl dl"><div class="r hdr" aria-hidden="true"><span>Day</span><span></span><span class="n">High</span><span class="n">Low</span><span class="n">Chance</span><span class="n">Amount</span></div>'+ds.map((d,j)=>{const f=dayFacts(d,j);
-  return `<a class="r go" href="#day-${d.key.replace(/-/g,'')}" aria-label="${f.aria}"><span class="b">${f.name}</span>${icon(d.code,true,d.ty)}<span class="n b">${T(d.hi)}°</span><span class="n m">${T(d.lo)}°</span><span class="n pc${f.chance<20?' lo':''}">${f.chance}%</span><span class="n am">${f.amt?esc(f.amt.replace(/^\./,'0.')):'<span class="m">0</span>'}</span></a>`}).join('')+`</div><p class="vkey">Low: that night's low, sundown to sunrise. Chance: chance of rain or snow that day. Amount: rain in ${isMM()?'mm':'inches'} of water, snow on the ground.</p>`;
+ $('days').innerHTML='<div class="vl dl"><div class="r hdr" aria-hidden="true"><span>Day</span><span class="n">High</span><span class="n">Low</span><span class="n">Chance</span><span class="n">Amount</span></div>'+ds.map((d,j)=>{const f=dayFacts(d,j);
+  return `<a class="r go" href="#day-${d.key.replace(/-/g,'')}" aria-label="${f.aria}"><span class="tm"><span><b>${j===0?'Today':DOW[d.d.getDay()]}</b><span class="sub">${MON[d.d.getMonth()]} ${d.d.getDate()}</span></span>${icon(d.code,true,d.ty)}</span><span class="n"><b>${T(d.hi)}°</b></span><span class="n m">${T(d.lo)}°</span><span class="n pc${f.chance<20?' lo':''}">${f.chance}%</span><span class="n">${f.ap?`<b>${esc(f.ap[0])}</b><span class="sub">${esc(f.ap[1])}</span>`:'<span class="m">none</span>'}</span></a>`}).join('')+`</div><p class="vkey">Low: that night's low, sundown to sunrise. Chance: chance of rain or snow that day. Amount: rain as ${isMM()?'mm':'inches'} of water, snow as depth on the ground.</p>`;
+ fitList($('days').querySelector('.vl'));
 }
 
 /* ---------- shared chart helpers ---------- */
@@ -1005,7 +1011,7 @@ function rStripChart(){
  s2+='</svg>';
  const sm=summary(a,b),dry=F.every(f=>f.pp<10),sen=sentence(sm,false);
  $('strip').innerHTML=`<p class="vmsg">${esc(sen==='Dry.'?'No rain or snow in the next 48 hours.':sen)} Low ${lo}°, high ${hi}°.</p><div class="vro" id="hRo" aria-live="polite"></div><div class="vcw" id="hCw" tabindex="0" role="group" aria-label="Hourly chart. Use the left and right arrow keys to move between hours and Enter to open one."><div class="vcap">Temperature <span>°${isC()?'C':'F'}</span></div>${s1}<div class="vcap">Chance of rain or snow <span>each hour${dry?', all under 10%':', bars from 10% up'}</span></div>${s2}</div><p class="vfoot">Tap or drag across the chart to read any hour.</p>`;
- bindScrub($('hCw'),n,L,pw,k=>{const f=F[k];$('hRo').innerHTML=`<b>${k===0?'Now':esc(DOW[f.s.getDay()]+' '+hr12(f.s))}</b><span>${tt[k]}°, feels ${T(f.fl)}°</span><span>${f.pp}% chance${f.amt?', '+esc(f.amt)+' '+TY[f.ty][1]:''}</span><a href="#hour-${hid(h.time[a+k])}">Open hour ›</a>`},k=>'hour-'+hid(h.time[a+k]));
+ bindScrub($('hCw'),n,L,pw,k=>{const f=F[k];$('hRo').innerHTML=`<b>${k===0?'Now':esc(DOW[f.s.getDay()]+' '+hr12(f.s))}</b><span>${tt[k]}°, feels ${T(f.fl)}°</span><span>${f.pp}% chance${f.amt?', '+esc(f.amt)+' '+(AMTLAB[f.ty]||'rain'):''}</span><a href="#hour-${hid(h.time[a+k])}">Open hour ›</a>`},k=>'hour-'+hid(h.time[a+k]));
 }
 
 /* ---------- 10-day chart: highs and night lows on one temperature axis ---------- */
@@ -2050,23 +2056,26 @@ main>#hourly{order:1}main>#daily{order:2}main>#radar-card{order:3}main>#details{
 .vsel button{flex:1;min-height:44px;border:0;border-radius:9px;background:none;font:600 14px Inter,system-ui,sans-serif;color:var(--mute);cursor:pointer}
 .vsel button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .vsel button:hover{color:var(--ink)}
-/* lists: one header row, fixed columns, every row the same height */
-.vl{display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
-.vl .r{display:grid;align-items:center;column-gap:6px;min-height:44px;padding:0 4px;border-top:1px solid var(--line);font-size:15px;border-radius:0;white-space:nowrap}
-.vl .r>*{overflow:hidden;text-overflow:ellipsis}
-.vl .r svg{width:24px;height:24px;display:block}
-.vl .hdr{min-height:28px;border-top:0;font-size:12px;font-weight:600;color:var(--mute);white-space:nowrap}
+/* lists: one grid for the whole list so every column lines up; columns size to their widest entry, never cut off, and share the spare width */
+.vl{display:grid;column-gap:10px;font-variant-numeric:tabular-nums}
+.hl{grid-template-columns:minmax(max-content,1.3fr) repeat(2,minmax(max-content,1fr)) minmax(max-content,1.2fr)}
+.dl{grid-template-columns:minmax(max-content,1.3fr) repeat(3,minmax(max-content,1fr)) minmax(max-content,1.2fr)}
+.vl{overflow-x:auto}
+.vl .r{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;min-height:52px;padding:4px 2px;border-top:1px solid var(--line);font-size:15px;line-height:1.2;border-radius:0}
+@supports not (grid-template-columns:subgrid){.hl .r{grid-template-columns:1.4fr 1fr 1fr 1.2fr}.dl .r{grid-template-columns:1.4fr 1fr 1fr 1fr 1.2fr}}
+.vl .r>*{white-space:nowrap}
+.vl .hdr{min-height:30px;border-top:0;font-size:13px;font-weight:600;color:var(--mute)}
+.vl .day{grid-column:1/-1;padding:12px 2px 4px;border-top:1px solid var(--line);font-size:14px;font-weight:700}
+.vl .tm{display:flex;align-items:center;gap:6px}
+.vl .tm svg{width:22px;height:22px;flex:none}
+.vl.tight{column-gap:6px}
+.vl.tighter .tm svg{display:none}
 .vl .n{text-align:right}
-.vl .b{font-weight:700}
+.vl b{font-weight:700}
 .vl .m{color:var(--mute)}
-.vl .pc{color:var(--rainT);font-weight:600}
+.vl .sub{display:block;font-size:12px;font-weight:500;color:var(--mute);margin-top:2px}
+.vl .pc{color:var(--rainT);font-weight:650}
 .vl .pc.lo{color:var(--mute);font-weight:400}
-.vl .am{font-size:14px;font-weight:600}
-.hl .r{grid-template-columns:52px 24px 40px 40px 50px minmax(0,1fr)}
-.hl .r>span:first-child{font-size:14px}
-.dl .r{grid-template-columns:60px 24px 40px 40px 48px minmax(0,1fr)}
-.dl .am{font-size:13px}
-.vl .day{min-height:32px;padding-top:6px;border-top:1px solid var(--line);font-size:13px;font-weight:700;display:flex;align-items:flex-end;padding-left:4px}
 .vkey{font-size:12px;color:var(--mute);margin:8px 4px 0}
 .hmore{display:block;width:100%;min-height:44px;margin-top:8px;border:1px solid var(--line);background:none;border-radius:10px;font-weight:600;font-size:14px;color:var(--ink);cursor:pointer}
 /* charts */
