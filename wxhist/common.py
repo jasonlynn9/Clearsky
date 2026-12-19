@@ -11,13 +11,13 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-def get(url, params=None, tries=6, as_json=True, timeout=90):
+def get(url, params=None, tries=6, as_json=True, timeout=90, headers=None):
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params, doseq=True)
     last = None
     for k in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT, "Accept-Encoding": "gzip"})
+            req = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT, "Accept-Encoding": "gzip", **(headers or {})})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 raw = r.read()
                 if r.headers.get("Content-Encoding") == "gzip":
@@ -29,7 +29,7 @@ def get(url, params=None, tries=6, as_json=True, timeout=90):
             if e.code == 429:  # rate limited: wait out the minute window
                 time.sleep(65)
                 continue
-            if e.code in (400, 404):
+            if e.code in (400, 401, 403, 404):
                 body = e.read().decode("utf-8", "replace")[:300]
                 raise RuntimeError(f"HTTP {e.code} for {url[:160]}: {body}") from None
         except Exception as e:  # network blips, 5xx, timeouts

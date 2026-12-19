@@ -33,6 +33,7 @@ SOURCES = {
     "nws": ("NWS official", "nws"),
     "nws_grid": ("NWS app forecast", "snapshot"),
     "metno": ("MET Norway", "snapshot"),
+    "accuweather": ("AccuWeather", "snapshot"),
     "clearsky_blend": ("Clearsky, blend setting (default)", "derived"),
     "clearsky": ("Clearsky, NWS setting", "derived"),
     "blend": ("5-model average (raw)", "derived"),
@@ -42,3 +43,6 @@ SOURCES = {
 USER_AGENT = os.environ.get("WX_USER_AGENT", "Clearsky-history/0.1 (personal weather app; github actions)")
 DATA_DIR = os.environ.get("WX_DATA_DIR", os.path.join(os.path.dirname(os.path.dirname(__file__)), "data"))
 TZ = "America/Detroit"
+
+# AccuWeather: personal developer key, kept in the repo secret ACCUWEATHER_KEY (never in code or the app)
+ACCUWEATHER_KEY = os.environ.get("WX_ACCUWEATHER_KEY", "").strip()

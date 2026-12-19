@@ -521,17 +521,21 @@ let place=store.get('wx-place2')||store.get('wx-default')||DEF;
 function applyPrimary(){const h=D.hourly;
  if(!h._mT){h._mT=h.temperature_2m.slice();h._mP=(h.precipitation_probability||h.time.map(()=>0)).slice();h._mD=h.dew_point_2m.slice();h._mR=h.relative_humidity_2m.slice();h._mQ=h.precipitation.slice();h._mS=(h.snowfall||h.time.map(()=>0)).slice();h._mRn=(h.rain||h.time.map(()=>0)).slice();h._mG=h.wind_gusts_10m.slice();h._mC=h.weather_code.slice()}
  h.temperature_2m=h._mT.slice();h.precipitation_probability=h._mP.slice();h.dew_point_2m=h._mD.slice();h.relative_humidity_2m=h._mR.slice();h.precipitation=h._mQ.slice();h.snowfall=h._mS.slice();h.rain=h._mRn.slice();h.wind_gusts_10m=h._mG.slice();h.weather_code=h._mC.slice();D._amtSrc=h.time.map(()=>'model');D._src=h.time.map(()=>'model');
- if(CFG.primary==='blend'&&D.models?.hourly?.T){const B=D.models.hourly,ix={};B.T.forEach((t,k)=>ix[t]=k);
+ if(CFG.primary==='blend'&&D.models?.hourly?.T){const B=D.models.hourly,ix={};const pm=[];B.T.forEach((t,k)=>ix[t]=k);
   h.time.forEach((t,i)=>{const k=ix[t];if(k==null)return;const tv=Object.values(B.t).map(a=>a?.[k]).filter(v=>v!=null),dv=Object.values(B.d).map(a=>a?.[k]).filter(v=>v!=null);if(tv.length<3)return;
    h.temperature_2m[i]=+(tv.reduce((a,b)=>a+b,0)/tv.length).toFixed(1);if(dv.length>=3)h.dew_point_2m[i]=+(dv.reduce((a,b)=>a+b,0)/dv.length).toFixed(1);D._src[i]='blend';
    // rain/snow amounts, type and gusts from the same 5-model average (scored better than the single default model)
    const av=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null,col=o=>Object.values(o||{}).map(a=>a?.[k]).filter(v=>v!=null);
    const pv=col(B.p);if(pv.length>=3){const p=av(pv);const sp=Object.keys(B.p).filter(m=>B.p[m]?.[k]!=null&&B.s?.[m]?.[k]!=null);
     const qs=sp.reduce((x,m)=>x+B.p[m][k],0),ss=sp.reduce((x,m)=>x+B.s[m][k],0),frac=qs>0?Math.min(1,ss/7/qs):((h._mS[i]||0)>0?1:0);
-    h.precipitation[i]=+p.toFixed(3);h.snowfall[i]=+(p*frac*7).toFixed(2);h.rain[i]=+(p*(1-frac)).toFixed(3);D._amtSrc[i]='blend';
-    if(p<.005&&h.weather_code[i]>=51)h.weather_code[i]=(h.cloud_cover?.[i]??80)>=70?3:2;
-    else if(p>=.005&&h.weather_code[i]<51)h.weather_code[i]=frac>=.5?(p>=.1?73:71):(p>=.1?63:61)}
-   const gv=col(B.g);if(gv.length>=3)h.wind_gusts_10m[i]=+av(gv).toFixed(1)})}
+    pm.push({i,mean:p,frac,vals:pv,day:t.slice(0,10)})}
+   const gv=col(B.g);if(gv.length>=3)h.wind_gusts_10m[i]=+av(gv).toFixed(1)});
+  // Plain model average for amounts: in local scoring it called wet and dry periods better than a
+  // probability-matched average, so light events are handled by the low typing threshold below instead.
+  pm.forEach(r=>r.p=r.mean);
+  pm.forEach(({i,p,frac})=>{h.precipitation[i]=+p.toFixed(3);h.snowfall[i]=+(p*frac*7).toFixed(2);h.rain[i]=+(p*(1-frac)).toFixed(3);D._amtSrc[i]='blend';
+   if(p<.002&&h.weather_code[i]>=51)h.weather_code[i]=(h.cloud_cover?.[i]??80)>=70?3:2;
+   else if(p>=.002&&h.weather_code[i]<51)h.weather_code[i]=frac>=.5?(p>=.1?73:71):(p>=.1?63:61)})}
  if(!['nws','blend'].includes(CFG.primary)||!D.nws?.length)return;
  const blendOn=CFG.primary==='blend';
  const m={};D.nws.forEach(p=>m[p.start]=p);const cur=D.current?.time?parse(D.current.time):new Date();let ci=0;h.time.forEach((t,i)=>{if(parse(t)<=cur)ci=i});
@@ -541,7 +545,7 @@ function derive(){
  const h=D.hourly,N=h.time.length,cur=D.current?.time?parse(D.current.time):new Date();
  let i0=0;for(let i=0;i<N;i++)if(parse(h.time[i])<=cur)i0=i;D._i0=i0;
  const g=(k,i)=>h[k]?.[i]??null;
- D._ty=h.time.map((_,i)=>(h.precipitation[i]??0)>=.005?classify(h.weather_code[i],h.temperature_2m[i],g('temperature_925hPa',i),g('temperature_850hPa',i),g('rain',i)??0,g('snowfall',i)??0):null);
+ D._ty=h.time.map((_,i)=>(h.precipitation[i]??0)>=.002?classify(h.weather_code[i],h.temperature_2m[i],g('temperature_925hPa',i),g('temperature_850hPa',i),g('rain',i)??0,g('snowfall',i)??0):null);
  D._slr=h.time.map((_,i)=>CFG.snowMethod==='10'?10:CFG.snowMethod==='7'?7:kuchera(h.temperature_2m[i],g('temperature_925hPa',i),g('temperature_850hPa',i)));
  D._fl=h.temperature_2m.map((t,i)=>feels(t,h.wind_speed_10m[i],h.relative_humidity_2m[i]));
  D._ix={};h.time.forEach((t,i)=>D._ix[hid(t)]=i);
@@ -564,19 +568,27 @@ function derive(){
   const p=h.precipitation[i]??0;x.p+=p;x.pop=Math.max(x.pop,h.precipitation_probability?.[i]??0);x.gust=Math.max(x.gust,h.wind_gusts_10m[i]??0);
   const ty=D._ty[i];if(ty){x.types[ty]=(x.types[ty]||0)+p;if(ty==='snow')x.s+=p*D._slr[i];else if(ty==='mix')x.s+=p*.5*D._slr[i]}
   const c=h.weather_code[i],hw=t.getHours();if((hw>=6&&hw<=21)||p>0)x.codes[c]=(x.codes[c]||0)+(p>0?3:1)}
+ // A day's low is its own night: from sundown that evening to sunrise the next morning
+ // (a 4 AM Tuesday low belongs to Monday night), which is how people talk about it.
+ const isDay=i=>(h.is_day?.[i]??(parse(h.time[i]).getHours()>=8&&parse(h.time[i]).getHours()<18?1:0))===1;
+ days.forEach(x=>{let s0=-1;for(let i=x.b-1;i>=x.a;i--)if(isDay(i)){s0=i+1;break}
+  if(s0<0)s0=x.a;let e0=s0;while(e0<N&&e0<s0+20&&!isDay(e0))e0++;
+  x.na=s0;x.nb=e0;let lo=999,loT=null;for(let i=s0;i<e0;i++){const tt=h.temperature_2m[i];if(tt<lo){lo=tt;loT=parse(h.time[i])}}
+  if(loT){x.lo=lo;x.loT=loT}else x.lo=null;
+  let hi=-999,hiT=null;for(let i=x.a;i<x.b;i++)if(isDay(i)&&h.temperature_2m[i]>hi){hi=h.temperature_2m[i];hiT=parse(h.time[i])}if(hiT){x.hi=hi;x.hiT=hiT}});
  days.forEach(x=>{let best=3,bv=-1;for(const c in x.codes)if(x.codes[c]>bv){bv=x.codes[c];best=+c}x.code=best;
   let tb=null,tv=0;for(const t in x.types)if(x.types[t]>tv){tv=x.types[t];tb=t}x.ty=tb;
   if(D.edS?.[x.key]&&!D._e?.maxT){const e=D.edS[x.key];x.spread=e[2]-e[0];x.p10=e[3];x.p90=e[5];x.wet=e[6];x.conf=x.spread<=4?'High':x.spread<=8?'Medium':'Low'}
-  else if(D._e?.maxT){const his=D._e.maxT(x.a,x.b),los=D._e.maxT(x.a,x.b,Math.min),ps=D._e.sum(x.a,x.b);x.mHi=his;x.mLo=los;x.mP=ps;
+  else if(D._e?.maxT){const his=D._e.maxT(x.a,x.b),los=D._e.maxT(x.na??x.a,x.nb??x.b,Math.min),ps=D._e.sum(x.a,x.b);x.mHi=his;x.mLo=los;x.mP=ps;
    x.spread=his.length?pct(his,.9)-pct(his,.1):null;x.p10=pct(ps,.1);x.p90=pct(ps,.9);x.wet=ps.length?Math.round(100*ps.filter(v=>v>=.01).length/ps.length):null;
    x.conf=x.spread==null?null:x.spread<=4?'High':x.spread<=8?'Medium':'Low'}});
  const todayKey=iso(new Date(parse(h.time[i0]).getTime()-36e5)).slice(0,10);
   // official NWS day and night temperatures (days 1 to 7)
  if(D.nwsDaily)days.forEach(x=>{const dp=D.nwsDaily.find(p=>p[2]&&p[1].slice(0,10)===x.key),np=D.nwsDaily.find(p=>!p[2]&&p[1].slice(0,10)===x.key);
   x.nws={hi:dp?.[3]??null,lo:np?.[3]??null,pop:Math.max(dp?.[4]??0,np?.[4]??0),short:[dp?.[5],np?.[5]].filter(Boolean).join(' / '),snow:[dp?.[6],np?.[6]].filter(Boolean).join(' ')};
-  x.mhi=x.hi;x.mlo=x.lo;let mh=-999,ml=999;for(let i=x.a;i<x.b;i++){mh=Math.max(mh,h._mT[i]);ml=Math.min(ml,h._mT[i])}x.mhi=mh;x.mlo=ml;
+  x.mhi=x.hi;x.mlo=x.lo;let mh=-999,ml=999;for(let i=x.a;i<x.b;i++)mh=Math.max(mh,h._mT[i]);for(let i=x.na??x.a;i<(x.nb??x.b);i++)ml=Math.min(ml,h._mT[i]);x.mhi=mh;x.mlo=ml;
   if(CFG.primary==='nws'){if(dp)x.hi=dp[3],x.hiSrc='nws';if(np)x.lo=np[3],x.loSrc='nws'}});
- D._days16=days.filter(x=>x.key>=todayKey);D._days=D._days16.slice(0,10);
+ D._days16=days.filter(x=>x.key>=todayKey&&x.lo!=null&&x.hi>-999);D._days=D._days16.slice(0,10);
 }
 const dayIdx=key=>D._days16.findIndex(x=>x.key===key);
 
@@ -698,12 +710,12 @@ function sysTitle(s){if(s.kind==='ice')return`${P(s.ice)} of ice`;const o=s.odds
  return s.kind==='snow'||s.kind==='mix'?snowLabel(s.sn):rainLabel(s.liq)}
 function sysWhen(s){const h=D.hourly,st=new Date(parse(h.time[s.a]).getTime()-36e5),now=parse(h.time[D._i0]);
  if(s.a<=D._i0+1)return'Happening now';const dd=Math.round((new Date(st).setHours(0,0,0,0)-new Date(now).setHours(0,0,0,0))/864e5);
- const day=dd===0?'today':dd===1?'tomorrow':DOW[st.getDay()];const part=PART(st.getHours());
- return dd===0&&part==='evening'?'Starting this evening':dd===0&&part==='overnight'?'Starting tonight':`Starting ${day} ${part==='overnight'?'night':part}`}
+ const day=dd===0?'today':dd===1?'tomorrow':dd<6?DOW[st.getDay()]:`${DOW[st.getDay()]}, ${st.toLocaleDateString([], {month:'short',day:'numeric'})},`;const part=PART(st.getHours());
+ return(dd===0&&part==='evening'?'Starting this evening':dd===0&&part==='overnight'?'Starting tonight':`Starting ${day} ${part==='overnight'?'night':part}`).replace(',,',',')}
 const fmtT=d=>({t:d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}),d:d.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'})});
 function rStorm(){const el=$('stormCard');if(!el||!D)return;const S=findSystems();D._sys=S;if(!S.length){el.style.display='none';return}
  const s=S[0],k=KIND[s.kind];el.style.display='';
- el.innerHTML=`<a class="storm go" href="#storm" style="--sc:${k[2]}"><div class="si">${icon(s.kind==='snow'?73:s.kind==='ice'?67:63,true,s.kind==='rain'?'rain':s.kind==='ice'?'fzrain':s.kind==='mix'?'mix':'snow')}</div><div class="st"><small>${k[0]} · ${esc(sysWhen(s))}</small><b>${k[0]}: ${esc(sysTitle(s))}</b></div><span class="chev">›</span></a>${S.length>1?`<p class="meta" style="margin:8px 2px 0">Then ${S.slice(1,3).map((x,j)=>`<a href="#storm-${j+1}">${KIND[x.kind][0].toLowerCase()} ${esc(sysWhen(x).replace('Starting ','').toLowerCase())}</a>`).join(', ')}.</p>`:''}`}
+ el.innerHTML=`<a class="storm go" href="#storm" style="--sc:${k[2]}"><div class="si">${icon(s.kind==='snow'?73:s.kind==='ice'?67:63,true,s.kind==='rain'?'rain':s.kind==='ice'?'fzrain':s.kind==='mix'?'mix':'snow')}</div><div class="st"><small>${k[0]} · ${esc(sysWhen(s))}</small><b>${k[0]}: ${esc(sysTitle(s))}</b></div><span class="chev">›</span></a>${S.length>1?`<p class="meta" style="margin:8px 2px 0">Then ${S.slice(1,3).map((x,j)=>`<a href="#storm-${j+1}">${KIND[x.kind][0].toLowerCase()} ${esc(sysWhen(x).replace('Starting ',''))}</a>`).join(', ')}.</p>`:''}`}
 
 /* member totals for a system -> probability of each amount range */
 function sysOdds(s){const E=D.ens;if(!E)return null;const h=D.hourly,t0=h.time[Math.max(0,s.a-3)],t1=h.time[Math.min(h.time.length-1,s.b+3)];
@@ -877,7 +889,7 @@ const tCol=f=>{const x=Math.max(0,Math.min(1,(f+5)/100)),st=[[0,[116,192,252]],[
 function rDaily(){
  const ds=D._days,mn=Math.min(...ds.map(d=>d.lo)),mx=Math.max(...ds.map(d=>d.hi)),Y=v=>(v-mn)/(mx-mn||1)*100;
  $('days').innerHTML='<div class="dcols">'+ds.map((d,j)=>{const amt=dayAmt(d),chance=dayChance(d),b=Y(d.lo),t=Y(d.hi);
-  return `<a class="dcol go" href="#day-${d.key.replace(/-/g,'')}" aria-label="${j===0?'Today':DOW[d.d.getDay()]}: high ${T(d.hi)}, low ${T(d.lo)}${chance>=20?', '+chance+' percent chance':''}${amt?', '+amt:''}. Open day."><div class="dn">${j===0?'Today':DOW[d.d.getDay()]}<small>${d.d.getMonth()+1}/${d.d.getDate()}</small></div>${d.conf?`<i class="cf" style="background:${CC[d.conf]}" title="${d.conf} confidence"></i>`:'<i class="cf"></i>'}${icon(d.code,true,d.ty)}<div class="pc">${chance>=20?chance+'%':''}</div><div class="am" style="color:${d.ty?TY[d.ty][2]:'inherit'}">${amt.replace(' ','<br>')}</div><div class="vb"><div class="tr"></div><div class="fl" style="bottom:${b}%;height:${Math.max(t-b,3)}%;background:linear-gradient(0deg,${tCol(d.lo)},${tCol(d.hi)})"></div><b class="hv" style="bottom:calc(${t}% + 6px)">${T(d.hi)}°</b><span class="lv" style="bottom:calc(${b}% - 22px)">${T(d.lo)}°</span></div></a>`}).join('')+'</div><p class="dleg">Each bar runs from the night\'s low (bottom) to the day\'s high (top), on one shared scale. Dot under the day = forecast confidence.</p>';
+  return `<a class="dcol go" href="#day-${d.key.replace(/-/g,'')}" aria-label="${j===0?'Today':DOW[d.d.getDay()]}: high ${T(d.hi)}, low ${T(d.lo)}${chance>=20?', '+chance+' percent chance':''}${amt?', '+amt:''}. Open day."><div class="dn">${j===0?'Today':DOW[d.d.getDay()]}<small>${d.d.getMonth()+1}/${d.d.getDate()}</small></div>${d.conf?`<i class="cf" style="background:${CC[d.conf]}" title="${d.conf} confidence"></i>`:'<i class="cf"></i>'}${icon(d.code,true,d.ty)}<div class="pc">${chance>=20?chance+'%':''}</div><div class="am" style="color:${d.ty?TY[d.ty][2]:'inherit'}">${amt.replace(' ','<br>')}</div><div class="vb"><div class="tr"></div><div class="fl" style="bottom:${b}%;height:${Math.max(t-b,3)}%;background:linear-gradient(0deg,${tCol(d.lo)},${tCol(d.hi)})"></div><b class="hv" style="bottom:calc(${t}% + 6px)">${T(d.hi)}°</b><span class="lv" style="bottom:calc(${b}% - 22px)">${T(d.lo)}°</span></div></a>`}).join('')+'</div><p class="dleg">Top: the day\'s high. Bottom: that night\'s low, sundown to sunrise, so a 4 AM Tuesday low counts as Monday night. One shared scale. Dot under the day = forecast confidence.</p>';
  const later=D._days16.slice(10,16);
  if(later.length&&D._e){const avg=later.reduce((s,d)=>s+(d.hi+d.lo)/2,0)/later.length,base=ds.reduce((s,d)=>s+(d.hi+d.lo)/2,0)/ds.length,wet=later.reduce((s,d)=>s+(d.wet||0),0)/later.length;
   $('outlook').innerHTML=`<b>Days 11 to 16: ${avg<base-3?'colder':avg>base+3?'milder':'similar temperatures'} than the next 10 days, ${wet>=50?'often wet':wet>=25?'some wet days':'mostly dry'}</b>Shown as a tendency because daily detail past day 10 has little skill.`}
@@ -1436,7 +1448,7 @@ V.day=key=>{
  const j=D._days16.findIndex(x=>x.key.replace(/-/g,'')===key);if(j<0)return null;const d=D._days16[j],s=summary(d.a,d.b),h=D.hourly;
  const prev=j>0?'#day-'+D._days16[j-1].key.replace(/-/g,''):null,next=j<D._days16.length-1?'#day-'+D._days16[j+1].key.replace(/-/g,''):null;
  const sun=D.sunDays?.[dayIdxSun(j)];
- const lead=`High ${T(d.hi)}°, low ${T(d.lo)}°. ${s.first<0?'Dry.':sentence(s,j===0)}${d.conf?` Forecast confidence is ${d.conf.toLowerCase()}.`:''}`;
+ const lead=`High ${T(d.hi)}°, low ${T(d.lo)}° ${j===0?'tonight':DOW[d.d.getDay()]+' night'}. ${s.first<0?'Dry.':sentence(s,j===0)}${d.conf?` Forecast confidence is ${d.conf.toLowerCase()}.`:''}`;
  const body=`<div class="vbody two"><div style="display:grid;gap:16px;align-content:start">
  <section class="card"><p class="lead">${esc(lead)}</p><div class="stats">
   ${vstat('High and low',`${T(d.hi)}° / ${T(d.lo)}°`,`${d.hiT?'high around '+hr12(d.hiT):''}${d.loT?', low around '+hr12(d.loT):''}`,GZ.hilo(d.hi,d.lo),TWORD(d.hi)+' day. '+TWEAR(d.hi))}
@@ -1579,13 +1591,13 @@ const VMET=[...HMET.map(m=>m.slice()),['pa','Amount miss','Average miss on 12-ho
 VMET.splice(4,0,VMET.pop());
 const nOf=(k,v)=>!v?0:k==='p'?v[4]:['t','hi','lo','sn'].includes(k)?v[2]:v[1];
 const heat=p=>p==null?'':`background:light-dark(hsl(${Math.round(p*1.2)} ${p>40&&p<60?75:60}% 78%),hsl(${Math.round(p*1.2)} 40% 26%))`;
-const SHORT={nws:'NWS official',nws_grid:'NWS app (hourly grid)',metno:'MET Norway',clearsky_blend:'Clearsky · blend',clearsky:'Clearsky · NWS setting',blend:'5-model average',
+const SHORT={accuweather:'AccuWeather',nws:'NWS official',nws_grid:'NWS app (hourly grid)',metno:'MET Norway',clearsky_blend:'Clearsky · blend',clearsky:'Clearsky · NWS setting',blend:'5-model average',
  'om:best_match':'Open-Meteo best match','om:ecmwf_ifs025':'ECMWF','om:gfs_seamless':'GFS','om:ncep_nbm_conus':'NBM','om:gem_seamless':'GEM','om:icon_seamless':'ICON'};
 const vsName=k=>(SHORT[k]||srcName(k))+(k===APPKEY()?' ★':'');
 /* points: within one column, best source 100, worst 0, linear in between */
 function colPoints(rows,get,dir,minN){const vals=rows.map(r=>{const x=get(r);return x&&x.n>=minN&&x.v!=null?x.v:null});const ok=vals.filter(v=>v!=null);if(ok.length<2)return vals.map(()=>null);
  const best=dir>0?Math.max(...ok):Math.min(...ok),worst=dir>0?Math.min(...ok):Math.max(...ok);return vals.map(v=>v==null?null:best===worst?50:Math.round(100*(v-worst)/(best-worst)))}
-function vsRows(){const M=HX.data?.m?.[VS.win]?.[VS.st]||{};const order=['clearsky_blend','clearsky','nws','nws_grid','blend','om:ncep_nbm_conus','om:ecmwf_ifs025','om:gfs_seamless','om:gem_seamless','om:icon_seamless','metno','om:best_match'];
+function vsRows(){const M=HX.data?.m?.[VS.win]?.[VS.st]||{};const order=['clearsky_blend','clearsky','nws','nws_grid','blend','om:ncep_nbm_conus','om:ecmwf_ifs025','om:gfs_seamless','om:gem_seamless','om:icon_seamless','metno','accuweather','om:best_match'];
  return order.filter(k=>M[k]&&(k!=='om:best_match'||APPKEY()===k)).concat(Object.keys(M).filter(k=>!order.includes(k))).map(k=>({k,all:M[k]}))}
 /* overall score per source at a lead, from the variable columns */
 function vsScore(rows,L){const cols=VMET.map(([k,,,,dir,minN])=>colPoints(rows,r=>{const v=r.all[String(L)]?.[k];return v?{v:metVal(k,v),n:nOf(k,v)}:null},dir,minN));

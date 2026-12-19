@@ -122,6 +122,30 @@ def local_day_hours(d, h0, h1):
 
 
 # ---------------- per-source forecast extraction ----------------
+
+def pmm_apply(ser, parts, key):
+    """Probability-matched average for one field, day by day (local time): each day keeps the plain
+    model-average total, redistributed by rank so light or scattered events aren't smeared away."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("America/Detroit")
+    days = defaultdict(list)
+    for t in ser:
+        vals = [p[t][key] for p in parts if t in p and p[t].get(key) is not None]
+        if len(vals) >= 3:
+            days[parse_iso(t).astimezone(tz).date()].append((t, sum(vals) / len(vals), vals))
+    for rows in days.values():
+        M = max(1, round(sum(len(r[2]) for r in rows) / len(rows)))
+        pool = sorted((v for r in rows for v in r[2]), reverse=True)
+        order = sorted(rows, key=lambda r: -r[1])
+        newv = {}
+        for k, (t, mean, _) in enumerate(order):
+            g = pool[k * M:k * M + M]
+            newv[t] = sum(g) / M if (mean > 0 and g) else 0.0
+        tot, got = sum(r[1] for r in rows), sum(newv.values())
+        for t, v in newv.items():
+            ser[t][key] = round(v * (tot / got) if got > 0 else 0.0, 4)
+
+
 class Source:
     def __init__(self, sid, st, cache):
         self.sid, self.st = sid, st
@@ -135,7 +159,7 @@ class Source:
             iss = _issues("fc", "nws", st)
             self.series, self.p12 = by_lead(iss, "h"), by_lead(iss, "p12")
             self.first = iss[0]["issued"] if iss else None
-        elif sid in ("nws_grid", "metno"):
+        elif sid in ("nws_grid", "metno", "accuweather"):
             self.series = by_lead(_issues("snap", sid, st), "h")
             self.snow_ratio = 10.0
         elif sid == "blend":

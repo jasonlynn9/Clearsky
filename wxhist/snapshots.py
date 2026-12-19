@@ -77,6 +77,59 @@ def parse_metno(js, horizon_h=192):
     return {"issued": iso(issued), "h": dict(sorted(h.items()))}
 
 
+def parse_accuweather(rows, fetched):
+    """AccuWeather hourly forecast (imperial units). Values are for the hour starting at DateTime:
+    temperatures are keyed at that time, amounts at the end of the hour (our convention)."""
+    h = {}
+    for r in rows:
+        t = parse_iso(r["DateTime"]).astimezone(UTC)
+        v = lambda *ks: _dig(r, ks)
+        rec = {"tmp": v("Temperature", "Value"), "dwp": v("DewPoint", "Value"), "pop": r.get("PrecipitationProbability"),
+               "wind": v("Wind", "Speed", "Value"), "gust": v("WindGust", "Speed", "Value"), "cc": r.get("CloudCover")}
+        h.setdefault(iso(t), {}).update({k: x for k, x in rec.items() if x is not None})
+        end = h.setdefault(iso(t + timedelta(hours=1)), {})
+        for k, src in (("pcp", "TotalLiquid"), ("snow", "Snow"), ("ice", "Ice")):
+            x = v(src, "Value")
+            if x is not None:
+                end[k] = round(x, 4)
+    return {"issued": iso(fetched.replace(minute=0, second=0, microsecond=0)), "h": dict(sorted(h.items()))}
+
+
+def _dig(d, ks):
+    for k in ks:
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d
+
+
+def accuweather(st):
+    """Two calls per station per run (one more the first time, to look up the location)."""
+    key = config.ACCUWEATHER_KEY
+    if not key:
+        return
+    hdr = {"Authorization": f"Bearer {key}"}
+    base = "https://dataservice.accuweather.com"
+    locs_p = path("snap", "accuweather", "locations.json")
+    locs = load(locs_p, {})
+    if st["id"] not in locs:
+        js = get(f"{base}/locations/v1/cities/geoposition/search", {"q": f"{st['lat']:.4f},{st['lon']:.4f}"}, tries=2, headers=hdr)
+        locs[st["id"]] = js["Key"]
+        save(locs_p, locs)
+    fetched = datetime.now(UTC)
+    rows = None
+    for span in ("120hour", "72hour", "24hour", "12hour"):  # the free tier after the trial allows 12 hours
+        try:
+            rows = get(f"{base}/forecasts/v1/hourly/{span}/{locs[st['id']]}", {"details": "true", "metric": "false"}, tries=2, headers=hdr)
+            break
+        except RuntimeError as e:
+            if "HTTP 401" in str(e) or "HTTP 403" in str(e):
+                continue
+            raise
+    if rows:
+        log("accuweather", st["id"], "new" if _store("accuweather", st, parse_accuweather(rows, fetched)) else "unchanged", f"{len(rows)} hours")
+
+
 def _store(src, st, rec):
     p = path("snap", src, st["id"], f"{rec['issued'][:7]}.json")
     cur = {r["issued"]: r for r in load(p, [])}
@@ -100,3 +153,7 @@ def collect():
             log("metno", st["id"], "new" if _store("metno", st, parse_metno(js)) else "unchanged")
         except Exception as e:
             log("metno failed", st["id"], e)
+        try:
+            accuweather(st)
+        except Exception as e:
+            log("accuweather failed", st["id"], str(e).split("?")[0][:200])

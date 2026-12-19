@@ -61,3 +61,20 @@ def test_pfm_old_all_caps():
 
 if __name__ == "__main__":
     test_pfm_old_all_caps(); print("ok test_pfm_old_all_caps")
+
+
+def test_accuweather():
+    from datetime import datetime
+    from wxhist.snapshots import parse_accuweather
+    from wxhist.common import UTC
+    rows = [{"DateTime": "2026-12-19T19:00:00-05:00", "Temperature": {"Value": 31, "Unit": "F"}, "DewPoint": {"Value": 24},
+             "PrecipitationProbability": 55, "Wind": {"Speed": {"Value": 9}}, "WindGust": {"Speed": {"Value": 18}}, "CloudCover": 96,
+             "TotalLiquid": {"Value": 0.03}, "Snow": {"Value": 0.3}, "Ice": {"Value": 0}}]
+    r = parse_accuweather(rows, datetime(2026, 12, 19, 4, 52, tzinfo=UTC))
+    assert r["issued"] == "2026-12-19T04:00Z", r["issued"]
+    assert r["h"]["2026-12-20T00:00Z"]["tmp"] == 31 and r["h"]["2026-12-20T00:00Z"]["pop"] == 55
+    assert r["h"]["2026-12-20T01:00Z"]["pcp"] == 0.03 and r["h"]["2026-12-20T01:00Z"]["snow"] == 0.3
+    print("ok test_accuweather")
+
+
+test_accuweather()
