@@ -341,7 +341,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const pad=n=>String(n).padStart(2,'0');
 const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const parse=s=>{const[a,b='00:00']=String(s).split('T');const[y,m,d]=a.split('-').map(Number);const[h,mi]=b.split(':').map(Number);return new Date(y,m-1,d,h||0,mi||0)};
-const CFGDEF={temp:'F',wind:'mph',precip:'in',pres:'inHg',dist:'mi',clock:'12',theme:'system',primary:'blend',snowMethod:'kuchera',refresh:15,sections:{hourly:1,graph:1,daily:1,'radar-card':1,forecaster:1,details:1},radarLayer:'refl',radarSpeed:650,radarAlerts:1,radarAutoplay:0,graph:{temp:1,feels:1,range:1,amt:1,pop:1,wind:1,cloud:1,dew:0},validate:1,compare:['ecmwf_ifs025','ncep_nbm_conus','gfs_seamless'],threshold:3,badges:1,saved:[],histUrl:''};
+const CFGDEF={temp:'F',wind:'mph',precip:'in',pres:'inHg',dist:'mi',clock:'12',theme:'system',primary:'blend',snowMethod:'kuchera',refresh:15,sections:{hourly:1,graph:1,daily:1,'radar-card':1,forecaster:1,details:1},radarLayer:'refl',radarSpeed:650,radarAlerts:1,radarAutoplay:0,graph:{temp:1,feels:0,range:0,amt:1,pop:1,wind:1,cloud:0,dew:0},validate:1,compare:['ecmwf_ifs025','ncep_nbm_conus','gfs_seamless'],threshold:3,badges:1,saved:[],histUrl:''};
 let CFG=(()=>{let c;try{c=JSON.parse(localStorage.getItem('wx-cfg'))}catch{}c=Object.assign(JSON.parse(JSON.stringify(CFGDEF)),c||{});return c})();
 const saveCFG=()=>{try{localStorage.setItem('wx-cfg',JSON.stringify(CFG))}catch{}};
 const hr12=d=>CFG.clock==='24'?pad(d.getHours())+':00':(d.getHours()%12||12)+(d.getHours()<12?' AM':' PM');
@@ -511,7 +511,8 @@ function parseAFD(txt,cwa,issued){
 }
 
 /* ================= state and derive ================= */
-let D=null,win=0;const on={...CFG.graph};
+let D=null,win=0;if(!CFG._g2){CFG.graph={temp:1,feels:0,range:0,amt:1,pop:1,wind:1,cloud:0,dew:0};CFG._g2=1;try{saveCFG()}catch(e){}}
+const on={...CFG.graph};
 const DEF={name:'Macomb, MI',zip:'48044',lat:42.6442,lon:-82.8985,named:true};
 let place=store.get('wx-place2')||store.get('wx-default')||DEF;
 function applyPrimary(){const h=D.hourly;
@@ -624,7 +625,7 @@ function rHero(){
  if(s.sleet>0)chips.push(`<a class="chip" href="#metric-type"><i style="background:var(--sleet)"></i>Sleet <b>${P(s.sleet)}</b></a>`);
  $('totals').innerHTML=chips.join('');
  const m=D.minutely_15;
- if(!m){$('ncText').textContent='The next-2-hour timeline needs 15-minute data.';$('ncBars').innerHTML='';return}
+ const ncEl=document.querySelector('a.nc');if(!m||!m.precipitation.some(v=>v>0)){if(ncEl)ncEl.style.display='none';return}if(ncEl)ncEl.style.display='';
  const ty=D._ty[i+1]||D._ty[i+2]||'rain',col=TY[ty][2],mx=Math.max(.02,...m.precipitation);
  $('ncBars').innerHTML=m.precipitation.map(v=>`<div class="${v>0?'':'z'}" style="height:${v>0?Math.max(10,v/mx*100):5}%;${v>0?'background:'+col:''}"></div>`).join('');
  $('ncText').textContent=ncSentence(ty);
@@ -637,14 +638,22 @@ function ncSentence(ty){
 }
 
 /* ================= hourly strip ================= */
-function hourCell(i,mn,mx){
- const h=D.hourly,t=parse(h.time[i]),s=new Date(t.getTime()-36e5),p=h.precipitation[i]??0,ty=D._ty[i],tv=h.temperature_2m[i];
- const nd=t.getHours()===1;
- const lab=nd?`<b>${DOW[s.getDay()]}</b>`:CFG.clock==='24'?String(s.getHours()).padStart(2,'0'):hr12(s).replace(':00','').replace(' ','<br>');
- const amt=ty&&p>=.01?(ty==='snow'?`${Sn(p*D._slr[i])}${isMM()?' cm':'"'}`:P(p)):'',y=(tv-mn)/(mx-mn||1)*100,pp=h.precipitation_probability?.[i]??0;
- return `<a class="hr go${nd?' nd':''}" href="#hour-${hid(h.time[i])}" aria-label="${esc(hr12(s)+' to '+hr12(t))}: ${T(tv)} degrees${amt?', '+amt+' '+TY[ty][0]:''}. Open hour."><div class="t">${lab}</div>${icon(h.weather_code[i],(h.is_day?.[i]??1)===1,ty)}<div class="vb hv2"><div class="tr"></div><div class="fl" style="bottom:0;height:${Math.max(y,2)}%;background:linear-gradient(0deg,${tCol(mn)},${tCol(tv)})"></div><b class="hv" style="bottom:calc(${y}% + 4px)">${T(tv)}°</b></div><div class="pp">${pp>=10?pp+'%':''}</div><div class="amt" style="color:${ty?TY[ty][2]:'inherit'}">${amt}${amt?`<small>${TY[ty][1]}</small>`:''}</div></a>`;
+function rStrip(){
+ const h=D.hourly,a=D._i0+1,b=Math.min(h.time.length,D._i0+49),n=b-a,cw=56,W=n*cw,CH=50;
+ const tt=h.temperature_2m.slice(a,b),lo=Math.min(...tt),hi=Math.max(...tt),span=Math.max(hi-lo,8),mid=(hi+lo)/2,Y=v=>24+(1-((v-(mid-span/2))/span))*(CH-34);
+ const pts=tt.map((v,k)=>[k*cw+cw/2,Y(v)]);
+ let d=`M${pts[0][0]} ${pts[0][1]}`;for(let k=0;k<pts.length-1;k++){const p0=pts[k-1]||pts[k],p1=pts[k],p2=pts[k+1],p3=pts[k+2]||p2;d+=`C${p1[0]+(p2[0]-p0[0])/6} ${p1[1]+(p2[1]-p0[1])/6} ${p2[0]-(p3[0]-p1[0])/6} ${p2[1]-(p3[1]-p1[1])/6} ${p2[0]} ${p2[1]}`}
+ const wetRow=[...Array(n).keys()].some(k=>(h.precipitation_probability?.[a+k]??0)>=20||(D._ty[a+k]&&(h.precipitation[a+k]??0)>=.01));
+ const gid='sg'+Math.random().toString(36).slice(2,7);
+ let svg=`<svg class="hcurve" width="${W}" height="${CH}" viewBox="0 0 ${W} ${CH}" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${tCol(hi)}"/><stop offset="1" stop-color="${tCol(lo)}"/></linearGradient></defs><path d="${d}L${pts[n-1][0]} ${CH}L${pts[0][0]} ${CH}Z" fill="url(#${gid})" opacity=".14"/><path d="${d}" fill="none" stroke="url(#${gid})" stroke-width="2.5" stroke-linecap="round"/>`;
+ pts.forEach(([x,y],k)=>{svg+=`<circle cx="${x}" cy="${y}" r="2.6" fill="var(--card)" stroke="${tCol(tt[k])}" stroke-width="2"/><text x="${x}" y="${y-8}" text-anchor="middle" class="hct">${T(tt[k])}°</text>`});
+ svg+='</svg>';
+ const cells=[];for(let k=0;k<n;k++){const i=a+k,t=parse(h.time[i]),s=new Date(t.getTime()-36e5),p=h.precipitation[i]??0,ty=D._ty[i],nd=s.getHours()===0,pp=h.precipitation_probability?.[i]??0;
+  const lab=nd?`<b>${DOW[s.getDay()]}</b>`:CFG.clock==='24'?String(s.getHours()).padStart(2,'0'):hr12(s).replace(':00','').replace(' AM','a').replace(' PM','p');
+  const amt=ty&&p>=.01?(ty==='snow'?`${Sn(p*D._slr[i])}${isMM()?' cm':'"'}`:P(p)):'';
+  cells.push(`<a class="hr go${nd?' nd':''}" href="#hour-${hid(h.time[i])}" aria-label="${esc(hr12(s)+' to '+hr12(t))}: ${T(tt[k])} degrees${pp>=20?', '+pp+' percent chance':''}${amt?', '+amt+' '+TY[ty][0]:''}. Open hour."><div class="t">${lab}</div>${icon(h.weather_code[i],(h.is_day?.[i]??1)===1,ty)}<div class="sp" style="height:${CH}px"></div>${wetRow?`<div class="pp">${pp>=20?`<span>${pp}%</span>`:''}${amt?`<b style="color:${TY[ty][2]}">${amt}</b>`:''}</div>`:''}</a>`)}
+ $('strip').innerHTML=`<div class="hs" style="width:${W}px">${svg}${cells.join('')}</div>`;
 }
-function rStrip(){const a=D._i0+1,b=Math.min(D.hourly.time.length,D._i0+49),tt=D.hourly.temperature_2m.slice(a,b),mx=Math.max(...tt)+1,mn=Math.min(...tt)-Math.max(6,(Math.max(...tt)-Math.min(...tt))*.8);const out=[];for(let i=a;i<b;i++)out.push(hourCell(i,mn,mx));$('strip').innerHTML=out.join('')}
 
 /* ================= forecaster card ================= */
 function rAFD(){
@@ -654,7 +663,7 @@ function rAFD(){
 }
 
 /* ================= graph (shared by home and day views) ================= */
-const SER=[['temp','Temperature','var(--warm)'],['feels','Feels like','#f59f00'],['range','Forecast range','rgba(232,89,12,.35)'],['dew','Dew point','var(--ok)'],['amt','Precip amount','var(--rain)'],['pop','Precip chance','#5c7cfa'],['wind','Wind and gusts','#868e96'],['cloud','Cloud cover','#adb5bd']];
+const SER=[['temp','Temperature','var(--warm)'],['feels','Feels like','#f59f00'],['range','Likely range','rgba(232,89,12,.35)'],['dew','Dew point','var(--ok)'],['cloud','Cloud cover','#adb5bd'],['amt','Rain/snow amount','var(--rain)'],['pop','Rain/snow chance','#5c7cfa'],['wind','Wind','#868e96']];
 function togHTML(){return SER.map(([k,l,c])=>`<button data-k="${k}" aria-pressed="${!!on[k]}"><i style="background:${c}"></i>${l}</button>`).join('')}
 function rToggles(){
  $('tog').innerHTML=togHTML();
@@ -671,8 +680,9 @@ function drawGraph(svg,a,b,ro,leg){
  const Wd=svg.clientWidth||600,h=D.hourly,E=D._e;b=Math.min(h.time.length,b);const n=b-a;if(n<2){svg.innerHTML='';return}
  const L=34,R=34,top=8,panels=[];
  if(on.temp||on.feels||on.dew||on.cloud)panels.push('t');if(on.amt||on.pop)panels.push('p');if(on.wind)panels.push('w');
- const ph={t:150,p:110,w:80},gap=22;let y=top;const pos={};panels.forEach(p=>{pos[p]=y;y+=ph[p]+gap});
- const H=y+4;svg.setAttribute('height',H);svg.setAttribute('viewBox',`0 0 ${Wd} ${H}`);
+ const dry=!h.precipitation.slice(a,b).some(v=>(v??0)>=.005)&&!(h.precipitation_probability||[]).slice(a,b).some(v=>(v??0)>=10);
+ const ph={t:150,p:dry?0:100,w:70},gap=30,TT=22;let y=top;const pos={};panels.forEach(p=>{pos[p]=y+TT;y+=TT+ph[p]+gap});
+ const H=y-gap+22;svg.setAttribute('height',H);svg.setAttribute('viewBox',`0 0 ${Wd} ${H}`);
  const bw=(Wd-L-R)/n,X=i=>L+(i-a+.5)*bw;let o='';const step=bw<10?6:3;
  for(let i=a;i<b;i++){const s=new Date(parse(h.time[i]).getTime()-36e5);
   if(s.getHours()===0&&i>a)o+=`<line x1="${X(i)-bw/2}" x2="${X(i)-bw/2}" y1="${top}" y2="${H-14}" stroke="currentColor" stroke-opacity=".18"/><text x="${X(i)-bw/2+4}" y="${H-2}" style="font-weight:700">${DOW[s.getDay()]}</text>`;
@@ -680,10 +690,13 @@ function drawGraph(svg,a,b,ro,leg){
  const seg=(arr,sy)=>{let d='',pen=false;for(let i=a;i<b;i++){const v=arr[i];if(v==null){pen=false;continue}d+=(pen?'L':'M')+X(i).toFixed(1)+' '+sy(v).toFixed(1);pen=true}return d};
  const line=(arr,sy,col,dash='',w=2.5)=>`<path d="${seg(arr,sy)}" fill="none" stroke="${col}" stroke-width="${w}" ${dash?`stroke-dasharray="${dash}"`:''} stroke-linejoin="round" stroke-linecap="round"/>`;
  const fl=D._fl;
+ const key=(sw,lab)=>`<tspan dx="10" style="fill:var(--mute);font-weight:500">${sw} ${lab}</tspan>`;
+ const title=(p,txt,keys)=>{o+=`<text x="${L-30}" y="${pos[p]-8}" style="font-size:13px;font-weight:700;fill:var(--ink)">${txt}${keys}</text>`};
  if(pos.t!==undefined){
   const y0=pos.t,vals=[];if(on.temp)vals.push(...h.temperature_2m.slice(a,b));if(on.feels)vals.push(...fl.slice(a,b));if(on.dew)vals.push(...h.dew_point_2m.slice(a,b));
   if(on.range&&E)vals.push(...E.T10.slice(a,b).filter(v=>v!=null),...E.T90.slice(a,b).filter(v=>v!=null));
   if(!vals.length)vals.push(...h.temperature_2m.slice(a,b));
+  title('t','🌡️ Temperature',(on.temp?key('━','Forecast'):'')+(on.feels?key('╍','Feels like'):'')+(on.dew?key('┄','Dew point'):'')+(on.range&&E?key('▒','Likely range'):'')+(on.cloud?key('▀','Cloud cover'):''));
   const mn=Math.floor(Math.min(...vals)/5)*5-2,mx=Math.ceil(Math.max(...vals)/5)*5+2,Y=v=>y0+ph.t-(v-mn)/(mx-mn)*ph.t;
   if(on.cloud)o+=`<path d="M${X(a)-bw/2} ${y0}${h.cloud_cover.slice(a,b).map((c,j)=>`L${X(a+j)} ${y0+(c??0)/100*28}`).join('')}L${X(b-1)+bw/2} ${y0}Z" fill="#adb5bd" fill-opacity=".35"/><text x="${Wd-R+4}" y="${y0+12}">cloud</text>`;
   if(mn<32&&mx>32)o+=`<line x1="${L}" x2="${Wd-R}" y1="${Y(32)}" y2="${Y(32)}" stroke="var(--cool)" stroke-dasharray="2 4"/><text x="${Wd-R+4}" y="${Y(32)+4}" style="fill:var(--cool)">${isC()?'0°':'32°'}</text>`;
@@ -693,6 +706,8 @@ function drawGraph(svg,a,b,ro,leg){
  }
  const present=new Set();
  if(pos.p!==undefined){
+  if(dry){o+=`<text x="${L-30}" y="${pos.p-8}" style="font-size:13px;font-weight:700;fill:var(--ink)">💧 Rain and snow<tspan dx="10" style="fill:var(--mute);font-weight:500">None expected in these hours</tspan></text>`}else{
+  title('p','💧 Rain and snow',(on.amt?key('▮','Amount per hour'):'')+(on.pop?key('╍','Chance %'):''));
   const y0=pos.p,vals=h.precipitation.slice(a,b).map(v=>v??0);if(on.range&&E)vals.push(...E.P90.slice(a,b).filter(v=>v!=null));
   const mx=Math.max(.1,...vals)*1.15,Y=v=>y0+ph.p-v/mx*ph.p;
   o+=`<line x1="${L}" x2="${Wd-R}" y1="${y0+ph.p}" y2="${y0+ph.p}" stroke="currentColor" stroke-opacity=".25"/><text x="${L-6}" y="${y0+10}" text-anchor="end">${isMM()?Math.round(mx*25.4)+'mm':mx.toFixed(2).replace(/^0/,'')+'"'}</text>`;
@@ -702,8 +717,9 @@ function drawGraph(svg,a,b,ro,leg){
    o+=`<rect x="${X(i)-bw*.42}" y="${Y(p)}" width="${bw*.84}" height="${y0+ph.p-Y(p)}" rx="2" fill="${TY[ty][2]}"/>`;
    if(bw>=24)o+=`<text x="${X(i)}" y="${Y(Math.max(p,E&&on.range?E.P90[i]||0:0))-4}" text-anchor="middle" style="font-size:11px;fill:var(--ink)">${Pn(p)}</text>`}
   if(on.pop){const Yp=v=>y0+ph.p-v/100*ph.p;o+=line(h.precipitation_probability||[],Yp,'#5c7cfa','4 3',2)+`<text x="${Wd-R+4}" y="${y0+10}">100%</text><text x="${Wd-R+4}" y="${y0+ph.p}">0%</text>`}
- }
+ }}
  if(pos.w!==undefined){
+  title('w','💨 Wind ('+windU()+')',key('━','Speed')+key('▒','Up to gusts'));
   const y0=pos.w,mx=Math.max(20,...h.wind_gusts_10m.slice(a,b))*1.1,Y=v=>y0+ph.w-v/mx*ph.w;
   o+=`<text x="${L-6}" y="${y0+10}" text-anchor="end">${windV(mx)}</text><text x="${L-6}" y="${y0+ph.w}" text-anchor="end">0</text><text x="${Wd-R+4}" y="${y0+10}">${windU()}</text>`;
   let up='',dn=[];for(let i=a;i<b;i++){up+=(up?'L':'M')+X(i)+' '+Y(h.wind_gusts_10m[i]);dn.push(X(i)+' '+Y(h.wind_speed_10m[i]))}
@@ -1731,6 +1747,20 @@ h2{font-size:17px;font-weight:650;letter-spacing:-.015em}
 .hr .vb .hv{font-size:15px}
 .hr .t{height:30px;font-size:12px}
 .hr{width:58px}
+.hs{position:relative;display:flex}
+.hs .hcurve{position:absolute;left:0;top:76px;pointer-events:none;overflow:visible}
+.hcurve .hct{font:600 14px Inter,system-ui,sans-serif;fill:var(--ink)}
+#strip .hr{width:56px;flex:none;padding:6px 0 4px}
+#strip .hr .t{height:18px;font-size:12px;color:var(--mute)}
+#strip .hr .t b{color:var(--ink)}
+#strip .hr svg{width:30px;height:30px;margin:6px auto 4px}
+#strip .hr .sp{display:block}
+#strip .hr .pp{height:32px;font-size:11.5px;line-height:1.3;display:flex;flex-direction:column;align-items:center;color:#5c7cfa;font-weight:650}
+#strip .hr.nd{border-left:1px solid var(--line);border-radius:0}
+.vb{margin-top:30px!important}
+.dcol .am{height:30px;overflow:hidden}
+main>#hourly{order:1}main>#daily{order:2}main>#radar-card{order:3}main>#details{order:4}main>#graph{order:5}main>#forecaster{order:6}
+@media(min-width:1000px){main>#daily{grid-column:1/-1}main>#radar-card{grid-column:auto}}
 #refresh.busy svg{animation:sunspin 1s linear infinite}
 dialog.more{border:0;border-radius:24px 24px 0 0;padding:8px 16px calc(16px + max(env(safe-area-inset-bottom),var(--sab,0px)));margin:auto 0 0;width:100%;max-width:none;background:var(--card);color:var(--ink);box-shadow:0 -10px 40px rgba(0,0,0,.25)}
 dialog.more::backdrop{background:rgba(5,10,20,.45)}
