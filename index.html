@@ -740,6 +740,7 @@ function vStorm(j){const S=D._sys||findSystems(),s=S[+(j||0)];if(!s)return{title
  if(od)body+=`<section class="card"><div class="hd"><h2>How much: the odds</h2><span>${od.n} model runs</span></div>${od.pct.filter(x=>x.p>0||x===top).map(x=>`<div class="ob${x===top?' top':''}"><div><span>${x.l}</span><b>${x.p}%</b></div><i><u style="width:${Math.max(x.p,1)}%"></u></i></div>`).join('')}
   <p class="meta" style="margin-top:10px">${agree}. Most likely range ${useSnow?Sn(od.p10)+' to '+Sn(od.p90)+(isMM()?' cm':' in'):Pn(od.p10)+' to '+P(od.p90)}. Each percent is the share of ${od.n} runs of the US and European ensemble models that land in that range${useSnow?', converted to snow with the same snow ratio as the forecast':''}.</p></section>`;
  body+=`<section class="card"><div class="hd"><h2>Hour by hour</h2><span>Bars: each hour · Line: running total</span></div><div style="overflow-x:auto">${accChart(s)}</div><div class="leg">${[...new Set(Object.keys(s.tys))].map(t=>`<span><i style="background:${TY[t][2]}"></i>${TY[t][0]}</span>`).join('')}<span><i style="background:var(--ink);height:3px"></i>Running total</span><span>Bottom row: temperature</span></div></section>`;
+ body+=`<section class="card"><div class="hd"><h2>Radar</h2><a href="#radar">Open full radar ›</a></div><div class="mapwrap"><div class="map" id="mapF"></div><div class="rtime" id="rtF"></div><a class="mapopen" href="#radar" aria-label="Open full radar"><span>Open radar ›</span></a></div><p class="meta" style="margin:8px 0 0">${s.a<=D._i0+3?'Live radar and the next 2 hours.':'Shows what is falling right now. This system starts '+esc(sysWhen(s).replace('Starting ',''))+', so it will appear here as it moves in.'}</p></section>`;
  body+=`<section class="card"><h2>Details</h2><div class="kv">
   <div><small>Type</small><b>${esc(types.join(', ')||k[0].toLowerCase())}</b></div>
   <div><small>Heaviest</small><b>${hr12(pkS)} ${DOW[pkS.getDay()]}</b><span>${useSnow&&isSnowy(D._ty[pk])?Sn(pkR)+(isMM()?' cm':' in')+' per hour':P(pkR)+' per hour'}</span></div>
@@ -749,7 +750,7 @@ function vStorm(j){const S=D._sys||findSystems(),s=S[+(j||0)];if(!s)return{title
   <div><small>Melted total</small><b>${P(s.liq)}</b><span>All rain, snow and ice as water</span></div></div></section>`;
  const nd=(D.nwsDaily||[]).filter(r=>r[6]).slice(0,4);if(nd.length)body+=`<section class="card"><h2>What the NWS says</h2>${nd.map(r=>`<p><b>${esc(r[0])}:</b> ${esc(r[6])}</p>`).join('')}<a class="ib" href="#discussion">Forecaster discussion ›</a></section>`;
  if(S.length>1)body+=`<section class="card"><h2>Other systems this week</h2>${S.map((x,j)=>x===s?'':`<a class="go" href="#storm-${j}" style="display:flex;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)"><span><b>${KIND[x.kind][0]}</b> · ${esc(sysWhen(x))}</span><span>${esc(sysTitle(x))} ›</span></a>`).join('')}</section>`;
- return{title:`${k[0]}: ${sysTitle(s)}`,sub:sysWhen(s),body:`<div style="display:grid;gap:14px">${body}</div>`}}
+ return{title:`${k[0]}: ${sysTitle(s)}`,sub:sysWhen(s),body:`<div style="display:grid;gap:14px">${body}</div>`,after:()=>{try{maps.F=makeMap('mapF',false);if(maps.F){rebuildAll();if(CFG.radarAutoplay&&!R.timer)playToggle()}}catch(e){console.error(e)}}}}
 
 /* ================= hourly strip ================= */
 function rStrip(){
