@@ -169,6 +169,7 @@ main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
 <section class="card span" id="hourly">
  <div class="hd"><h2>Next 48 hours</h2><span>Tap any hour for detail</span></div>
  <div class="vsel" id="hView" role="group" aria-label="Hourly view"></div>
+ <div class="vdef" id="hViewDef" aria-live="polite" hidden></div>
  <div class="strip" id="strip" aria-label="Hourly forecast, scroll sideways"></div>
 </section>
 
@@ -217,6 +218,7 @@ svg.gr text{font:12px Inter,system-ui,sans-serif;fill:var(--mute)}
 <section class="card" id="daily">
  <div class="hd"><h2>10-day forecast</h2><span>Tap a day for its full detail</span></div>
  <div class="vsel" id="dView" role="group" aria-label="10-day view"></div>
+ <div class="vdef" id="dViewDef" aria-live="polite" hidden></div>
  <div id="days"></div>
  <div class="outlook" id="outlook"></div>
 </section>
@@ -902,8 +904,15 @@ function rOutlook(){const ds=D._days;
 
 /* ================= view presets for the hourly and 10-day cards ================= */
 const VIEWS=[['side','Side by side'],['list','List'],['chart','Chart']];
-const viewOf=k=>{const v=(CFG.views||{})[k];return VIEWS.some(x=>x[0]===v)?v:'side'};
-function rVsel(id,k){const el=$(id);if(el)el.innerHTML=VIEWS.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${viewOf(k)===v}">${l}</button>`).join('')}
+/* each card opens in its saved default; switching views lasts until the app closes, unless the person makes the new view the default */
+const VNOW={},VJUST={};
+const defOf=k=>{const v=(CFG.views||{})[k];return VIEWS.some(x=>x[0]===v)?v:'side'};
+const viewOf=k=>VIEWS.some(x=>x[0]===VNOW[k])?VNOW[k]:defOf(k);
+const vLab=v=>VIEWS.find(x=>x[0]===v)[1];
+function rVsel(id,k){const el=$(id);if(!el)return;el.innerHTML=VIEWS.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${viewOf(k)===v}">${l}</button>`).join('');
+ const d=$(id+'Def');if(!d)return;const cur=viewOf(k);
+ d.innerHTML=cur!==defOf(k)?`<span>Your default here is ${vLab(defOf(k))}.</span><button type="button" data-def="${cur}">Make ${vLab(cur)} my default</button>`:VJUST[k]?`<span>${vLab(cur)} is now your default here.</span>`:'';
+ d.hidden=!d.innerHTML}
 let hListAll=false;
 function rStrip(){
  const v=viewOf('hourly'),el=$('strip');rVsel('hView','hourly');
@@ -918,7 +927,8 @@ function rDaily(){
  if(v==='list')rDailyList();else if(v==='chart')rDailyChart();else rDailySide();
  if(v!=='side')rOutlook();
 }
-[['hView','hourly',()=>rStrip()],['dView','daily',()=>rDaily()]].forEach(([id,k,fn])=>{const el=$(id);if(el)el.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b||!D)return;CFG.views={...(CFG.views||{}),[k]:b.dataset.v};saveCFG();try{fn()}catch(err){console.error(err)}$(id).querySelector(`button[data-v="${b.dataset.v}"]`)?.focus()})});
+[['hView','hourly',()=>rStrip()],['dView','daily',()=>rDaily()]].forEach(([id,k,fn])=>{const el=$(id);if(el)el.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b||!D)return;VNOW[k]=b.dataset.v;VJUST[k]=0;try{fn()}catch(err){console.error(err)}$(id).querySelector(`button[data-v="${b.dataset.v}"]`)?.focus()});
+ const d=$(id+'Def');if(d)d.addEventListener('click',e=>{const b=e.target.closest('button[data-def]');if(!b||!D)return;CFG.views={...(CFG.views||{}),[k]:b.dataset.def};saveCFG();VJUST[k]=1;rVsel(id,k);$(id).querySelector('button[aria-pressed="true"]')?.focus()})});
 {let rt=null,lw=innerWidth;addEventListener('resize',()=>{if(innerWidth===lw)return;lw=innerWidth;clearTimeout(rt);rt=setTimeout(()=>{if(!D)return;try{if(viewOf('hourly')!=='side')rStrip();if(viewOf('daily')!=='side')rDaily()}catch(e){console.error(e)}},150)})}
 
 /* one hour's facts, shared by the list and the chart */
@@ -939,7 +949,7 @@ function rStripList(){
  const h=D.hourly,a=D._i0+1,b=Math.min(h.time.length,D._i0+49),n=b-a,show=hListAll?n:Math.min(n,12),today=parse(h.time[D._i0]).toDateString();
  let o='<div class="vl hl"><div class="r hdr" aria-hidden="true"><span>Time</span><span class="n">Temp</span><span class="n">Chance</span><span class="n">Amount</span></div>';
  for(let k=0;k<show;k++){const i=a+k,f=hourFacts(i);
-  if(k===0||f.nd)o+=`<div class="day">${k===0&&f.s.toDateString()===today?'Today':dayLong(f.s)}</div>`;
+  if(k===0||f.nd)o+=`<div class="vday">${k===0&&f.s.toDateString()===today?'Today':dayLong(f.s)}</div>`;
   o+=`<a class="r go" href="#hour-${hid(h.time[i])}" aria-label="${f.aria}"><span class="tm"><span>${hourLab(f.s)}</span>${icon(h.weather_code[i],(h.is_day?.[i]??1)===1,f.ty)}</span><span class="n"><b>${T(f.tp)}°</b><span class="sub">feels ${T(f.fl)}°</span></span><span class="n pc${f.pp<20?' lo':''}">${f.pp}%</span><span class="n">${f.amt?`<b>${f.amt}</b><span class="sub">${AMTLAB[f.ty]||'rain'}</span>`:'<span class="m">none</span>'}</span></a>`}
  o+='</div>';
  if(n>12)o+=`<button type="button" class="hmore" id="hMore" aria-expanded="${hListAll}">${hListAll?'Show fewer hours':`Show all ${n} hours`}</button>`;
@@ -986,9 +996,13 @@ function rStripChart(){
  const H1=156,top=40,bot=142,Y=v=>bot-(v-t0)/(t1-t0||1)*(bot-top);
  let s1=`<svg class="vc" viewBox="0 0 ${W} ${H1}" height="${H1}" aria-hidden="true">`;
  tk.forEach(v=>{s1+=`<line class="grid" x1="${L}" x2="${W-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${L-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${v}°</text>`});
- F.forEach((f,k)=>{if(f.nd){const x=XE(k).toFixed(1);s1+=`<line class="grid" x1="${x}" x2="${x}" y1="4" y2="${bot}"/><text x="${(XE(k)+4).toFixed(1)}" y="14" class="k">${DOWL[f.s.getDay()]}</text>`}});
- if(!F.slice(0,6).some(f=>f.nd))s1+=`<text x="${L+2}" y="14" class="k">Today</text>`;
- s1+=`<line class="xh" x1="0" x2="0" y1="4" y2="${bot}"/>`;
+ // time axis, drawn at the top of the temperature panel and again under the chance panel: day names at midnight, noon between, now at the start
+ const ticksX=[],minor=[];F.forEach((f,k)=>{const hh=f.s.getHours();if(hh===0)ticksX.push([XE(k),DOW[f.s.getDay()],'k']);else if(hh===12)ticksX.push([XE(k),CFG.clock==='24'?'12:00':'Noon','']);else if(hh%6===0)minor.push(XE(k))});
+ if(!ticksX.some(t=>t[0]-L<44))ticksX.unshift([L,'Now','k']);
+ F.forEach((f,k)=>{if(f.nd){const x=XE(k).toFixed(1);s1+=`<line class="grid" x1="${x}" x2="${x}" y1="24" y2="${bot}"/>`}});
+ minor.forEach(x=>s1+=`<line class="grid" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="20" y2="24"/>`);
+ ticksX.forEach(([x,s,c])=>{s1+=`<line class="grid" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="18" y2="24"/>`+txt(x,13,s,c,W)});
+ s1+=`<line class="xh" x1="0" x2="0" y1="24" y2="${bot}"/>`;
  s1+=`<polyline points="${F.map((f,k)=>X(k).toFixed(1)+','+Y(tv[k]).toFixed(1)).join(' ')}" fill="none" stroke="var(--warm)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
  const lab=[];
  if(kHi>3)lab.push([kHi,`High ${hi}°`,-1]);
@@ -1005,8 +1019,7 @@ function rStripChart(){
  if(F[pk].pp>=20)s2+=txt(X(pk),Yp(F[pk].pp)-5,`${F[pk].pp}%`,'k',W);
  s2+=`<line class="xh" x1="0" x2="0" y1="${pt}" y2="${pb}"/>`;
  // time axis: day names at midnight, noon between, now at the start
- const ticksX=[];F.forEach((f,k)=>{const hh=f.s.getHours();if(hh===0)ticksX.push([XE(k),DOW[f.s.getDay()],'k']);else if(hh===12)ticksX.push([XE(k),CFG.clock==='24'?'12:00':'Noon','']);else if(hh%6===0)s2+=`<line class="grid" x1="${XE(k).toFixed(1)}" x2="${XE(k).toFixed(1)}" y1="${pb}" y2="${pb+4}"/>`});
- if(!ticksX.some(t=>t[0]-L<44))ticksX.unshift([L,'Now','k']);
+ minor.forEach(x=>s2+=`<line class="grid" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${pb}" y2="${pb+4}"/>`);
  ticksX.forEach(([x,s,c])=>{s2+=`<line class="grid" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${pb}" y2="${pb+6}"/>`+txt(x,pb+22,s,c,W)});
  s2+='</svg>';
  const sm=summary(a,b),dry=F.every(f=>f.pp<10),sen=sentence(sm,false);
@@ -2056,6 +2069,10 @@ main>#hourly{order:1}main>#daily{order:2}main>#radar-card{order:3}main>#details{
 .vsel button{flex:1;min-height:44px;border:0;border-radius:9px;background:none;font:600 14px Inter,system-ui,sans-serif;color:var(--mute);cursor:pointer}
 .vsel button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .vsel button:hover{color:var(--ink)}
+.vdef{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin:-4px 0 12px;font-size:13px;color:var(--mute)}
+.vdef[hidden]{display:none}
+.vdef button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:none;font:600 14px Inter,system-ui,sans-serif;color:var(--ink);cursor:pointer}
+.vdef button:hover{background:var(--hover)}
 /* lists: one grid for the whole list so every column lines up; columns size to their widest entry, never cut off, and share the spare width */
 .vl{display:grid;column-gap:10px;font-variant-numeric:tabular-nums}
 .hl{grid-template-columns:minmax(max-content,1.3fr) repeat(2,minmax(max-content,1fr)) minmax(max-content,1.2fr)}
@@ -2065,7 +2082,7 @@ main>#hourly{order:1}main>#daily{order:2}main>#radar-card{order:3}main>#details{
 @supports not (grid-template-columns:subgrid){.hl .r{grid-template-columns:1.4fr 1fr 1fr 1.2fr}.dl .r{grid-template-columns:1.4fr 1fr 1fr 1fr 1.2fr}}
 .vl .r>*{white-space:nowrap}
 .vl .hdr{min-height:30px;border-top:0;font-size:13px;font-weight:600;color:var(--mute)}
-.vl .day{grid-column:1/-1;padding:12px 2px 4px;border-top:1px solid var(--line);font-size:14px;font-weight:700}
+.vl .vday{grid-column:1/-1;white-space:nowrap;padding:12px 2px 4px;border-top:1px solid var(--line);font-size:14px;font-weight:700}
 .vl .tm{display:flex;align-items:center;gap:6px}
 .vl .tm svg{width:22px;height:22px;flex:none}
 .vl.tight{column-gap:6px}
