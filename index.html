@@ -91,7 +91,7 @@ nav.jump a:hover,nav.jump a[aria-current=page]{opacity:1;border-color:#fff}
   <button class="hb" id="refresh" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button><a class="hb" href="#settings" aria-label="Settings" title="Settings" style="text-decoration:none;color:#fff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></a>
   <div class="seg" role="group" aria-label="Units"><button id="uF" aria-pressed="true">°F</button><button id="uC" aria-pressed="false">°C</button></div>
  </div>
- <div id="locPanel"><input id="locQ" type="search" inputmode="search" placeholder="ZIP code or city" aria-label="ZIP code or city" autocomplete="postal-code"><button class="hb" id="locGo">Search</button><button class="hb" id="locMe">Use my location</button><div id="locRes"></div><div id="locDef" style="width:100%;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div></div>
+ <div id="locPanel"><input id="locQ" type="search" inputmode="search" placeholder="ZIP code or city" aria-label="ZIP code or city" autocomplete="postal-code"><button class="hb" id="locGo">Search</button><button class="hb" id="locMe">Use my location</button><div id="locRes"></div><div id="locSaved"></div><div id="locDef" style="width:100%;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"></div></div>
  <div id="mode" role="status"></div>
  <nav class="jump" aria-label="Sections"><a href="#now">Today</a><a href="#hourly">Hourly</a><a href="#daily">10-day</a><a href="#radar">Radar</a><a href="#forecaster">Forecaster</a><a href="#details">Details</a><a href="#validate" id="navVal">Validate</a><a href="#history" id="navHist">History</a><a href="#climate">Climate</a><a href="#zoom">Why today?</a><a href="#sources">Sources</a><a href="#settings">Settings</a></nav>
 </header>
@@ -1648,20 +1648,35 @@ async function load(){
 $('refresh').onclick=load;
 let refT=null;function setRefresh(){clearInterval(refT);if(CFG.refresh>0)refT=setInterval(()=>{if(document.visibilityState==='visible'&&D&&D.src==='live')load()},CFG.refresh*6e4)}setRefresh();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&D&&D.src==='live'&&CFG.refresh>0&&Date.now()-D.fetchedAt>CFG.refresh*6e4)load()});
-$('locBtn').onclick=()=>{const o=$('locPanel').classList.toggle('open');$('locBtn').setAttribute('aria-expanded',o);if(o){rDef();$('locQ').focus()}};
+$('locBtn').onclick=()=>{const o=$('locPanel').classList.toggle('open');$('locBtn').setAttribute('aria-expanded',o);if(o){rDef();rSaved();$('locQ').focus()}};
 const pick=p=>{place=p;$('locPanel').classList.remove('open');$('locBtn').setAttribute('aria-expanded',false);$('locRes').innerHTML='';load()};
 function rDef(){const d=store.get('wx-default')||DEF,isDef=Math.abs(d.lat-place.lat)<1e-3&&Math.abs(d.lon-place.lon)<1e-3;
  $('locDef').innerHTML=`<span>Default: <b>${esc(d.name)}${d.zip?' '+esc(d.zip):''}</b></span>${isDef?'':'<button class="hb" id="mkDef">Make current location the default</button><button class="hb" id="goDef">Go to default</button>'}`;
  if(!isDef){$('mkDef').onclick=()=>{store.set('wx-default',{...place,name:D?.place?.name||place.name});rDef()};$('goDef').onclick=()=>pick({...d})}}
+const US_ST={AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',DE:'Delaware',DC:'District of Columbia',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming',PR:'Puerto Rico'};
+const ST_AB=Object.fromEntries(Object.entries(US_ST).map(([a,b])=>[b,a]));
+const plc=x=>({name:`${x.name}, ${ST_AB[x.admin1]||x.admin1||''}`.replace(/, $/,''),lat:+x.latitude.toFixed(4),lon:+x.longitude.toFixed(4),named:true});
+/* saved places */
+const savedP=()=>store.get('wx-places')||[];
+function rSaved(){const el=$('locSaved');if(!el)return;const L=savedP(),here=L.some(p=>Math.abs(p.lat-place.lat)<1e-3&&Math.abs(p.lon-place.lon)<1e-3);
+ el.innerHTML=(L.length?L.map((p,j)=>`<span class="sp"><button data-go="${j}">${esc(p.name)}</button><button data-rm="${j}" aria-label="Remove ${esc(p.name)}">×</button></span>`).join(''):'')+(here||!D?'':`<button class="hb" id="savePl">☆ Save ${esc(D.place?.name||place.name||'this place')}</button>`);
+ el.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='savePl'){store.set('wx-places',[...savedP(),{...place,name:D?.place?.name||place.name}].slice(-10));rSaved();return}
+  if(b.dataset.go)pick({...savedP()[+b.dataset.go]});if(b.dataset.rm){const L=savedP();L.splice(+b.dataset.rm,1);store.set('wx-places',L);rSaved()}}}
 async function search(){
  const q=$('locQ').value.trim();if(!q)return;$('locRes').innerHTML='<span>Searching…</span>';
  try{if(/^\d{5}$/.test(q)){
    let r;try{r=await getJSON(`https://api.zippopotam.us/us/${q}`)}catch(e){if(q===DEF.zip)return pick({...DEF});throw e}
    const x=r.places?.[0];if(!x){$('locRes').innerHTML='<span>No match for that ZIP.</span>';return}
    return pick({name:`${x['place name']}, ${x['state abbreviation']}`,zip:q,lat:+(+x.latitude).toFixed(4),lon:+(+x.longitude).toFixed(4),named:true})}
-  const r=await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=en&format=json&countryCode=US`);
-  const res=r.results||[];$('locRes').innerHTML=res.length?res.map((x,j)=>`<button data-j="${j}">${esc(x.name)}, ${esc(x.admin1||'')}</button>`).join(''):'<span>No matches.</span>';
-  $('locRes').onclick=e=>{const b=e.target.closest('button');if(!b)return;const x=res[+b.dataset.j];pick({name:`${x.name}, ${x.admin1||''}`.replace(/, $/,''),lat:+x.latitude.toFixed(4),lon:+x.longitude.toFixed(4),named:true})}}
+  // "Davison MI", "Davison, Michigan", "Davison": the lookup wants the town name alone, so split off a trailing state.
+  let name=q.replace(/\s+/g,' ').trim(),st=null;
+  const m=name.match(/^(.+?)[,\s]+([A-Za-z]{2})$/);
+  if(m&&US_ST[m[2].toUpperCase()]){st=US_ST[m[2].toUpperCase()];name=m[1].replace(/,$/,'').trim()}
+  else{const lw=name.toLowerCase(),full=Object.values(US_ST).sort((x,y)=>y.length-x.length).find(v=>lw.endsWith(' '+v.toLowerCase())&&lw.length>v.length+1);if(full){st=full;name=name.slice(0,-full.length).replace(/[,\s]+$/,'')}}
+  const r=await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=20&language=en&format=json&countryCode=US`);
+  let res=(r.results||[]).filter(x=>!st||x.admin1===st);{const towns=res.filter(x=>/^PPL|^ADM/.test(x.feature_code||''));if(towns.length)res=towns}res=res.slice(0,8);$('locRes').innerHTML=res.length?res.map((x,j)=>`<button data-j="${j}">${esc(x.name)}, ${esc(ST_AB[x.admin1]||x.admin1||'')}${x.admin2?` <small style="opacity:.7">· ${esc(x.admin2)}</small>`:''}</button>`).join(''):`<span>No matches for ${esc(name)}${st?' in '+esc(st):''}. Try the ZIP code.</span>`;
+  if(res.length===1)return pick(plc(res[0]));
+  $('locRes').onclick=e=>{const b=e.target.closest('button');if(!b)return;pick(plc(res[+b.dataset.j]))}}
  catch{$('locRes').innerHTML='<span>Search needs live data access. In this preview only 48044 works.</span>'}}
 $('locMe').onclick=()=>{if(!navigator.geolocation){$('locRes').textContent='Location is not available on this device.';return}
  $('locRes').textContent='Finding you…';navigator.geolocation.getCurrentPosition(p=>pick({name:'Current location',lat:+p.coords.latitude.toFixed(4),lon:+p.coords.longitude.toFixed(4)}),()=>{$('locRes').textContent='Location permission was denied or is blocked here.'},{timeout:10000})};
@@ -1764,6 +1779,11 @@ h2{font-size:17px;font-weight:650;letter-spacing:-.015em}
 main>#hourly{order:1}main>#daily{order:2}main>#radar-card{order:3}main>#details{order:4}main>#graph{order:5}main>#forecaster{order:6}
 @media(min-width:1000px){main>#daily{grid-column:1/-1}main>#radar-card{grid-column:auto}}
 .dmeta{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 12px}.dmeta a{font-size:12.5px;padding:5px 10px;border-radius:999px;background:var(--hover);color:var(--mute);text-decoration:none}.dmeta b{color:var(--ink);font-weight:650}
+#locSaved{width:100%;display:flex;flex-wrap:wrap;gap:8px}
+#locSaved .sp{display:inline-flex;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
+#locSaved .sp button{all:unset;cursor:pointer;padding:8px 12px;font-size:14px;font-weight:600;color:#fff}
+#locSaved .sp button+button{padding:8px 10px;opacity:.7;border-left:1px solid rgba(255,255,255,.2)}
+#locSaved .hb{width:auto;border-radius:999px;padding:0 14px;font-size:14px}
 #refresh.busy svg{animation:sunspin 1s linear infinite}
 dialog.more{border:0;border-radius:24px 24px 0 0;padding:8px 16px calc(16px + max(env(safe-area-inset-bottom),var(--sab,0px)));margin:auto 0 0;width:100%;max-width:none;background:var(--card);color:var(--ink);box-shadow:0 -10px 40px rgba(0,0,0,.25)}
 dialog.more::backdrop{background:rgba(5,10,20,.45)}
