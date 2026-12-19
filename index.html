@@ -263,6 +263,7 @@ svg.gr text{font:12px Inter,system-ui,sans-serif;fill:var(--mute)}
 </style>
 <section class="card span" id="details">
  <div class="hd"><h2>Details</h2><span>Tap a tile for its 7-day trend</span></div>
+ <div class="dmeta" id="dmeta"></div>
  <div class="tiles" id="tiles"></div>
 </section>
 </main>
@@ -616,10 +617,11 @@ function rHero(){
  $('nowT').textContent=T(t)+'°';$('nowC').textContent=D._ty[i]?TY[D._ty[i]][0]:NAME[c]||'';
  $('nowSub').textContent=`Feels like ${T(D._fl[i])}° · Low next 12 hr ${T(Math.min(...h.temperature_2m.slice(i,i+13)))}°`;
  const s=summary(i+1,Math.min(h.time.length,i+25)),conf=confOf(s.rng);
- $('nowChips').innerHTML=[`<a class="chip" href="#metric-wind">Wind <b>${card(h.wind_direction_10m[i])} ${W(w)}</b>, gusts <b>${W(g)}</b></a>`,`<a class="chip" href="#metric-humidity">Humidity <b>${rh}%</b></a>`,conf?`<a class="chip" href="#sources">Confidence <b>${conf}</b></a>`:'',D._agree?`<a class="chip" href="#validate">Model vs NWS <b>${TD(D._agree.mae)}°</b> avg</a>`:'',CFG.badges&&D._src?.[i+1]==='nws'?'<a class="chip" href="#sources">Temps: <b>NWS official</b></a>':CFG.badges&&D._src?.[i+1]==='blend'?'<a class="chip" href="#history">Forecast: <b>5-model blend</b></a>':''].join('');
+ $('nowChips').innerHTML=[`<a class="chip" href="#metric-wind">Wind <b>${card(h.wind_direction_10m[i])} ${W(w)}</b>, gusts <b>${W(g)}</b></a>`,`<a class="chip" href="#metric-humidity">Humidity <b>${rh}%</b></a>`].join('');
+ {const dm=$('dmeta');if(dm)dm.innerHTML=[conf?`<a href="#sources">Confidence next 24 hr <b>${conf}</b></a>`:'',D._agree?`<a href="#validate">Models vs NWS <b>${TD(D._agree.mae)}°</b> apart on average</a>`:'',D._src?.[i+1]==='nws'?'<a href="#sources">Forecast source <b>NWS official</b></a>':D._src?.[i+1]==='blend'?'<a href="#history">Forecast source <b>5-model blend</b></a>':'<a href="#sources">Forecast source <b>Open-Meteo model</b></a>'].join('')}
  $('headline').textContent=s.first<0?'Dry for the next 24 hours.':sentence(s);
  const chips=[];
- if(s.tot>0||s.rng)chips.push(`<a class="chip" href="#metric-precip">Next 24 hr <b>${P(s.tot)}</b>${s.rng&&s.rng[2]>=.01?` · range <b>${Pn(s.rng[0])} to ${P(s.rng[2])}</b>`:''}</a>`);
+ if(s.tot>=.01||(s.rng&&s.rng[2]>=.05))chips.push(`<a class="chip" href="#metric-precip">Next 24 hr <b>${P(s.tot)}</b>${s.rng&&s.rng[2]>=.01?` · range <b>${Pn(s.rng[0])} to ${P(s.rng[2])}</b>`:''}</a>`);
  if(s.snowHi>=.1)chips.push(`<a class="chip" href="#metric-snow"><i style="background:var(--snow)"></i>Snow <b>${Sn(s.snowLo)} to ${S(s.snowHi)}</b></a>`);
  if(s.ice>0)chips.push(`<a class="chip" href="#metric-type"><i style="background:var(--ice)"></i>Freezing rain <b>${P(s.ice)}</b></a>`);
  if(s.sleet>0)chips.push(`<a class="chip" href="#metric-type"><i style="background:var(--sleet)"></i>Sleet <b>${P(s.sleet)}</b></a>`);
@@ -1761,6 +1763,7 @@ h2{font-size:17px;font-weight:650;letter-spacing:-.015em}
 .dcol .am{height:30px;overflow:hidden}
 main>#hourly{order:1}main>#daily{order:2}main>#radar-card{order:3}main>#details{order:4}main>#graph{order:5}main>#forecaster{order:6}
 @media(min-width:1000px){main>#daily{grid-column:1/-1}main>#radar-card{grid-column:auto}}
+.dmeta{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 12px}.dmeta a{font-size:12.5px;padding:5px 10px;border-radius:999px;background:var(--hover);color:var(--mute);text-decoration:none}.dmeta b{color:var(--ink);font-weight:650}
 #refresh.busy svg{animation:sunspin 1s linear infinite}
 dialog.more{border:0;border-radius:24px 24px 0 0;padding:8px 16px calc(16px + max(env(safe-area-inset-bottom),var(--sab,0px)));margin:auto 0 0;width:100%;max-width:none;background:var(--card);color:var(--ink);box-shadow:0 -10px 40px rgba(0,0,0,.25)}
 dialog.more::backdrop{background:rgba(5,10,20,.45)}
