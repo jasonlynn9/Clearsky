@@ -717,7 +717,9 @@ function sysWhen(s){const h=D.hourly,st=new Date(parse(h.time[s.a]).getTime()-36
  const day=dd===0?'today':dd===1?'tomorrow':dd<6?DOW[st.getDay()]:`${DOW[st.getDay()]}, ${st.toLocaleDateString([], {month:'short',day:'numeric'})},`;const part=PART(st.getHours());
  return(dd===0&&part==='evening'?'Starting this evening':dd===0&&part==='overnight'?'Starting tonight':`Starting ${day} ${part==='overnight'?'night':part}`).replace(',,',',')}
 const fmtT=d=>({t:d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}),d:d.toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'})});
-function rStorm(){const el=$('stormCard');if(!el||!D)return;const S=findSystems();D._sys=S;if(!S.length){el.style.display='none';return}
+function rStorm(){const el=$('stormCard');if(!el||!D)return;const all=findSystems();D._sys=all;
+ // only rain or snow that starts in the next 48 hours; nothing then, no card
+ const S=all.filter(x=>x.a<=D._i0+48);if(!S.length){el.style.display='none';el.innerHTML='';return}
  const s=S[0],k=KIND[s.kind];el.style.display='';
  el.innerHTML=`<a class="storm go" href="#storm" style="--sc:${k[2]}"><div class="si">${icon(s.kind==='snow'?73:s.kind==='ice'?67:63,true,s.kind==='rain'?'rain':s.kind==='ice'?'fzrain':s.kind==='mix'?'mix':'snow')}</div><div class="st"><small>${k[0]} · ${esc(sysWhen(s))}</small><b>${k[0]}: ${esc(sysTitle(s))}</b></div><span class="chev">›</span></a>${S.length>1?`<p class="meta" style="margin:8px 2px 0">Then ${S.slice(1,3).map((x,j)=>`<a href="#storm-${j+1}">${KIND[x.kind][0].toLowerCase()} ${esc(sysWhen(x).replace('Starting ',''))}</a>`).join(', ')}.</p>`:''}`}
 
