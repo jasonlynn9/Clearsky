@@ -1,6 +1,6 @@
 // Clearsky service worker: keeps the app shell available offline.
 // Weather data is never cached here; the page keeps its own last good forecast.
-const CACHE = 'clearsky-v20';
+const CACHE = 'clearsky-v21';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'];

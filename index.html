@@ -1180,7 +1180,7 @@ async function replayHTML(dkey){const mo=dkey.slice(0,7),all=await histDays(mo),
  <h3 style="font-size:15px;margin:16px 0 6px">What each source said ${leadLabel(+L)}</h3>
  <div style="overflow-x:auto"><table class="ht"><thead><tr><th>Source</th><th>High</th><th>Low</th><th>Precip</th><th>Chance</th><th>Type</th><th>Snow</th><th>Gust</th></tr></thead><tbody>${rows||'<tr><td colspan="8" class="meta">No forecasts saved for this lead time.</td></tr>'}</tbody></table></div>
  <p class="meta">Green is within 2°, amber within 5°, red more. Precip is green when wet or dry was called right.</p>`}
-function histControls(){const st=HX.data.stations;return `<div class="chipsel" id="hSt">${st.map(s=>`<button data-st="${s.id}" aria-pressed="${HS.st===s.id}">${esc(s.name)}</button>`).join('')}</div>
+function histControls(){const st=HX.data.stations;return `<div class="chipsel" id="hSt">${st.map(s=>`<button data-st="${s.id}" aria-pressed="${HS.st===s.id}">${esc(s.area||s.name)}</button>`).join('')}</div>
  <div class="chipsel" id="hWin" style="margin-top:8px">${[['30','30 days'],['90','90 days'],['365','12 months'],['all','All years']].map(([k,l])=>`<button data-win="${k}" aria-pressed="${HS.win===k}">${l}</button>`).join('')}</div>
  <div class="chipsel" id="hLead" style="margin-top:8px">${[0,1,2,3,4,5,6,7].map(L=>`<button data-lead="${L}" aria-pressed="${HS.lead===L}">${L===0?'Same day':L+'d'}</button>`).join('')}</div>`}
 async function drawHist(dkey){const box=$('hx');if(!box)return;
@@ -1191,7 +1191,7 @@ async function drawHist(dkey){const box=$('hx');if(!box)return;
  const idx=await (async()=>{const mos=HX.demo?Object.keys(HIST_DEMO.days):(HX.idx||(HX.idx=await fetch(HX.base+'scores/index.json').then(r=>r.json()).catch(()=>({months:[]})))).months;return mos})();
  const dayList=[];{let x=new Date(d.through+'T12:00');for(let k=0;k<21;k++){dayList.push(x.toISOString().slice(0,10));x=new Date(x.getTime()-864e5)}}
  box.innerHTML=`${HX.demo?'<div class="card" style="background:#fff3bf;color:#3d2c00;border-color:#fcc419"><b>Layout demo.</b> These numbers are made up so you can see the screen. Real scores appear once the GitHub job has run.</div>':''}
- <section class="card"><p class="lead" style="font-size:18px">${plainLead(rows)}</p><p class="meta">${esc(d.stations.find(s=>s.id===HS.st)?.name||'')}, ${w.start?`${w.start} to ${d.through}`:'all data'}, forecasts made ${leadLabel(HS.lead).toLowerCase()}.</p>${histControls()}</section>
+ <section class="card"><p class="lead" style="font-size:18px">${plainLead(rows)}</p><p class="meta">${esc((st=>st?`${st.area||st.name} (${st.name})`:'')(d.stations.find(s=>s.id===HS.st)))}, ${w.start?`${w.start} to ${d.through}`:'all data'}, forecasts made ${leadLabel(HS.lead).toLowerCase()}.</p>${histControls()}</section>
  <section class="card"><h2>Scoreboard</h2>${scoreboard(rows)}</section>
  <section class="card"><h2>How accuracy fades with time</h2><div class="chipsel" id="hMet">${HMET.map(m=>`<button data-met="${m[0]}" aria-pressed="${HS.metric===m[0]}">${m[1]}</button>`).join('')}</div>${leadChart(Object.keys(d.sources).filter(k=>d.m?.[HS.win]?.[HS.st]?.[k]).map(k=>({k,all:d.m[HS.win][HS.st][k]})))}</section>
  <section class="card"><h2>Year by year</h2><p class="meta">Uses the measure picked above.</p>${yearChart()}</section>
@@ -1610,7 +1610,7 @@ function vsHTML(){if(!HX.data)return`<p class="meta">${HX.err?HX.err==='setup'?'
  const rows=vsRows();if(!rows.length)return'<p class="meta">No scores for this station and period yet.</p>';
  const short=vsShort(rows),me=APPKEY(),win=HX.data.windows?.[VS.win];
  let o=chip('vsView',[['card','Scorecard'],['lead','By days ahead'],['cond','By conditions']],VS.view)+
-  `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">${chip('vsSt',HX.data.stations.map(s=>[s.id,s.id==='MTC'?'Selfridge':'Detroit Metro']),VS.st)}${chip('vsWin',[['30','30 days'],['90','90 days'],['365','1 year'],['all','All']],VS.win)}</div>`;
+  `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">${chip('vsSt',HX.data.stations.map(s=>[s.id,s.area||s.name]),VS.st)}${chip('vsWin',[['30','30 days'],['90','90 days'],['365','1 year'],['all','All']],VS.win)}</div>`;
  if(VS.view!=='lead')o+=`<div style="margin-top:6px">${chip('vsLead',LEADS,VS.lead)}</div>`;
  else o+=`<div style="margin-top:6px">${chip('vsMet',VMET.map(m=>[m[0],m[1]]),VS.met)}</div>`;
  if(VS.view==='cond')o+=`<div style="margin-top:6px">${chip('vsBrk',[['tb','Temperature range'],['hs','Season'],['pb','Rain or snow size'],['gb','Wind strength']],VS.brk)}</div>`;

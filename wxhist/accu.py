@@ -3,7 +3,7 @@
 Everything AccuWeather returns is sealed (see common.seal) before it is committed, because their data may not
 be republished in this public repo. Only aggregate accuracy scores are published.
 
-Per run (every 2 hours), per station:
+Per run (every 2 hours), for each of the 7 stations (about 130 calls a day):
   hourly 120 h forecast            every run                -> scoring, and how forecasts change as an hour approaches
   daily 15 day forecast            runs at 00/06/12/18 UTC  -> day/night phrases, snow and ice amounts, type odds
   observed last 24 h               once a day (12 UTC)       -> their own observations, to compare with ASOS
@@ -16,7 +16,7 @@ from .common import get, log, iso, parse_iso, path, load, save, load_sealed, sav
 from .snapshots import parse_accuweather
 
 BASE = "https://dataservice.accuweather.com"
-CAP_CORE, CAP_MINUTE = 150, 20
+CAP_CORE, CAP_MINUTE = 250, 20
 HOME = {"id": "HOME", "lat": config.HOME["lat"], "lon": config.HOME["lon"]}
 
 

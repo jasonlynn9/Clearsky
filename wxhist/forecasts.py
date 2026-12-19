@@ -2,7 +2,7 @@
 import re
 from datetime import datetime, timedelta
 from . import config
-from .common import get, log, iso, path, load, save, months_between, UTC, LOCAL
+from .common import get, log, iso, path, load, save, months_between, UTC, LOCAL, tz_of
 
 OM_PREV = "https://previous-runs-api.open-meteo.com/v1/forecast"
 SHORT = {"temperature_2m": "tmp", "dew_point_2m": "dwp", "precipitation": "pcp", "snowfall": "snow",
@@ -92,7 +92,7 @@ ROWS = {"Temp": "tmp", "Dewpt": "dwp", "Wind spd": "wind", "Wind gust": "gust", 
         "Frz drzl": "fzra"}
 ROWS.update({"Snowshwrs": "sn", "Sprinkles": "rain", "Frz drizzle": "fzra", "Frz rain shwrs": "fzra"})
 ROWS_U = {k.upper(): v for k, v in ROWS.items()}
-ISSUE_RE = re.compile(r"^(\d{3,4}) (AM|PM) (EST|EDT|CST|CDT) \w{3} (\w{3}) (\d{1,2}) (\d{4})", re.M | re.I)
+ISSUE_RE = re.compile(r"^(\d{3,4}) (AM|PM) (EST|EDT|CST|CDT|MST|MDT|PST|PDT) \w{3} (\w{3}) (\d{1,2}) (\d{4})", re.M | re.I)
 MON = {m: k for k, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
 
 
@@ -103,7 +103,7 @@ def _issue_time(text):
     hm, ap, zone, mon, day, yr = m.groups()
     hm = hm.zfill(4)
     hh, mm = int(hm[:2]) % 12 + (12 if ap.upper() == "PM" else 0), int(hm[2:])
-    off = {"EST": 5, "EDT": 4, "CST": 6, "CDT": 5}[zone.upper()]
+    off = {"EST": 5, "EDT": 4, "CST": 6, "CDT": 5, "MST": 7, "MDT": 6, "PST": 8, "PDT": 7}[zone.upper()]
     return datetime(int(yr), MON[mon.title()], int(day), hh, mm, tzinfo=UTC) + timedelta(hours=off)
 
 
@@ -111,7 +111,7 @@ def _tokens(line, start):
     return [(m.group(), m.start(), m.end()) for m in re.finditer(r"\S+", line) if m.end() > start]
 
 
-def _parse_table(lines, prev_time, issued, rec):
+def _parse_table(lines, prev_time, issued, rec, tz=None):
     """lines: one table starting at its 'Date' line. Fills rec in place, returns last column time."""
     utc_line = next((l for l in lines if re.match(r"^UTC \dhrly", l, re.I)), None)
     if not utc_line:
@@ -150,7 +150,7 @@ def _parse_table(lines, prev_time, issued, rec):
             elif key == "cld":
                 rec["h"].setdefault(tt, {})["cld"] = tok
             elif key == "mm":
-                lh = times[j].astimezone(LOCAL).hour
+                lh = times[j].astimezone(tz or LOCAL).hour
                 kind = "mn" if 4 <= lh <= 10 else "mx" if 16 <= lh <= 22 else None
                 if kind and re.fullmatch(r"-?\d{1,3}", tok):
                     rec["p12"].setdefault(tt, {})[kind] = int(tok)
@@ -168,7 +168,7 @@ def _parse_table(lines, prev_time, issued, rec):
     return times[-1]
 
 
-def parse_pfm(text, point_name):
+def parse_pfm(text, point_name, tz=None):
     """One PFM product -> {"issued", "h": {iso: {...}}, "p12": {iso_end: {...}}} for one point, or None."""
     issued = _issue_time(text)
     if not issued:
@@ -180,13 +180,13 @@ def parse_pfm(text, point_name):
         # Some old products list two points under one zone with no "$$" between them:
         # keep only the lines from this point's name to the next point's name.
         k0 = next((k for k, l in enumerate(lines) if point_name.upper() in l.upper()), 0)
-        k1 = next((k for k in range(k0 + 1, len(lines)) if re.match(r"^[A-Za-z .']+-[A-Za-z .']+ MI\s*$", lines[k])), len(lines))
+        k1 = next((k for k in range(k0 + 1, len(lines)) if re.match(r"^[A-Za-z .'/]+-[A-Za-z .']+ [A-Z]{2}\s*$", lines[k])), len(lines))
         lines = lines[k0:k1]
         rec = {"issued": iso(issued), "h": {}, "p12": {}}
         starts = [k for k, l in enumerate(lines) if l[:4].upper() == "DATE"] + [len(lines)]
         last = None
         for a, b in zip(starts, starts[1:]):
-            last = _parse_table(lines[a:b], last, issued, rec)
+            last = _parse_table(lines[a:b], last, issued, rec, tz)
         return rec if rec["h"] else None
     return None
 
@@ -208,7 +208,7 @@ def collect_nws(start, end):
                 p = path("fc", "nws", st["id"], f"{a:%Y-%m}.json")
                 cur = {r["issued"]: r for r in load(p, [])}
                 for prod in prods:
-                    r = parse_pfm(prod, st["pfm"])
+                    r = parse_pfm(prod, st["pfm"], tz_of(st))
                     if r:
                         cur[r["issued"]] = r
                 save(p, [cur[k] for k in sorted(cur)])

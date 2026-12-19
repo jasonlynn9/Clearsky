@@ -13,6 +13,10 @@ on:
         default: ""
       skip:
         description: "Optional: obs,stage4,models,nws to skip"
+        required: false
+        default: ""
+      stations:
+        description: "Optional: limit to these station ids, e.g. DET,FNT,TOL,JAX,SFO"
         default: ""
 permissions:
   contents: write
@@ -31,7 +35,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python tests/test_parsers.py && python tests/test_climate.py
-      - run: python -m wxhist backfill --days "${{ inputs.days }}" --start "${{ inputs.start }}" --end "${{ inputs.end }}" --skip "${{ inputs.skip }}"
+      - run: python -m wxhist backfill --days "${{ inputs.days }}" --start "${{ inputs.start }}" --end "${{ inputs.end }}" --skip "${{ inputs.skip }}" --stations "${{ inputs.stations }}"
       - name: Save data
         run: |
           git config user.name "clearsky-bot"

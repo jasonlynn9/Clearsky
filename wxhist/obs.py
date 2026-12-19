@@ -73,10 +73,10 @@ def parse_acis(js):
     return out
 
 
-def fetch_acis(start, end):
+def fetch_acis(start, end, bbox=None, official=True):
     import json
     elems = [{"name": "pcpn"}, {"name": "snow"}, {"name": "snwd"}]
-    p = {"bbox": config.ACIS_BBOX, "sdate": start.isoformat(), "edate": end.isoformat(), "elems": elems,
+    p = {"bbox": bbox or config.ACIS_BBOX, "sdate": start.isoformat(), "edate": end.isoformat(), "elems": elems,
          "meta": ["name", "sids", "ll"]}
     js = get("https://data.rcc-acis.org/MultiStnData", {"params": json.dumps(p)})
     # MultiStnData rows have no date; rebuild them.
@@ -84,6 +84,8 @@ def fetch_acis(start, end):
     for s in js.get("data", []):
         s["data"] = [[d] + list(v) for d, v in zip(days, s.get("data", []))]
     out = parse_acis(js)
+    if not official:
+        return out
     try:  # official Detroit Metro daily snowfall
         q = {"sid": "DTW 3", "sdate": start.isoformat(), "edate": end.isoformat(), "elems": elems, "meta": ["name", "sids", "ll"]}
         for d, recs in parse_acis(get("https://data.rcc-acis.org/StnData", {"params": json.dumps(q)})).items():
@@ -100,15 +102,27 @@ def collect(start, end, stage4_points=True):
         for st in config.STATIONS:
             n = HourSeries("obs", "asos", st["id"]).merge(fetch_asos(st["id"], a, b))
             log(f"asos {st['id']} {a}..{b}: {n} hours")
-        daily = fetch_acis(a, b)
+        daily = {} if getattr(config, "ONLY_STATIONS", False) else fetch_acis(a, b)
         for d, recs in daily.items():
             p = path("obs", "daily", f"{d[:7]}.json")
             cur = load(p, {})
             cur.setdefault(d, {}).update(recs)
             save(p, dict(sorted(cur.items())))
         log(f"acis {a}..{b}: {len(daily)} days")
+        # volunteer reports around each station, for that station's snowfall truth
+        for st in config.STATIONS:
+            try:
+                dst = fetch_acis(a, b, config.acis_bbox(st), official=False)
+            except Exception as e:
+                log("acis skipped", st["id"], e)
+                continue
+            for d, recs in dst.items():
+                p = path("obs", "daily_st", st["id"], f"{d[:7]}.json")
+                cur = load(p, {})
+                cur.setdefault(d, {}).update(recs)
+                save(p, dict(sorted(cur.items())))
     if stage4_points:
-        pts = [config.HOME] + config.STATIONS
+        pts = config.STATIONS if getattr(config, "ONLY_STATIONS", False) else [config.HOME] + config.STATIONS
         day = start
         while day <= end:
             for pt in pts:

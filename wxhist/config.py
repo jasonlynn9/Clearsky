@@ -5,11 +5,27 @@ HOME = {"id": "home", "name": "Macomb 48044", "lat": 42.6442, "lon": -82.8985}
 
 # Scoring happens at real weather stations, because that is where "what happened" is measured.
 STATIONS = [
-    {"id": "MTC", "name": "Selfridge ANGB", "lat": 42.6080, "lon": -82.8355,
-     "pfm": "Mt. Clemens-Macomb", "pfm_pil": "PFMDTX"},
-    {"id": "DTW", "name": "Detroit Metro", "lat": 42.2124, "lon": -83.3534,
-     "pfm": "Romulus-Wayne", "pfm_pil": "PFMDTX"},
+    {"id": "MTC", "name": "Selfridge ANGB", "area": "Macomb, MI", "lat": 42.6080, "lon": -82.8355,
+     "pfm": "Mt. Clemens-Macomb", "pfm_pil": "PFMDTX", "tz": "America/Detroit"},
+    {"id": "DTW", "name": "Detroit Metro", "area": "Romulus, MI", "lat": 42.2124, "lon": -83.3534,
+     "pfm": "Romulus-Wayne", "pfm_pil": "PFMDTX", "tz": "America/Detroit"},
+    {"id": "DET", "name": "Detroit City Airport", "area": "Sterling Heights, MI", "lat": 42.4092, "lon": -83.0099,
+     "pfm": "Detroit-Wayne", "pfm_pil": "PFMDTX", "tz": "America/Detroit"},
+    {"id": "FNT", "name": "Flint Bishop Airport", "area": "Davison, MI", "lat": 42.9654, "lon": -83.7436,
+     "pfm": "Flint-Genesee", "pfm_pil": "PFMDTX", "tz": "America/Detroit"},
+    {"id": "TOL", "name": "Toledo Express Airport", "area": "Holland, OH", "lat": 41.5868, "lon": -83.8078,
+     "pfm": "Toledo-Lucas", "pfm_pil": "PFMCLE", "tz": "America/New_York"},
+    {"id": "JAX", "name": "Jacksonville Intl Airport", "area": "Jacksonville, FL", "lat": 30.4941, "lon": -81.6879,
+     "pfm": "Jacksonville-Duval", "pfm_pil": "PFMJAX", "tz": "America/New_York"},
+    {"id": "SFO", "name": "San Francisco Intl Airport", "area": "San Francisco, CA", "lat": 37.6197, "lon": -122.3647,
+     "pfm": "San Francisco Airport-San Mateo", "pfm_pil": "PFMMTR", "tz": "America/Los_Angeles"},
 ]
+STATION = {s["id"]: s for s in STATIONS}
+
+
+def acis_bbox(st, dlat=0.15, dlon=0.2):
+    """Box of volunteer (CoCoRaHS / co-op) daily reports around a station: W,S,E,N."""
+    return f"{st['lon'] - dlon:.2f},{st['lat'] - dlat:.2f},{st['lon'] + dlon:.2f},{st['lat'] + dlat:.2f}"
 
 # Open-Meteo models scored through the Previous Runs API.
 MODELS = {

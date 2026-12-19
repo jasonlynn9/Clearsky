@@ -3,7 +3,7 @@ import math, os, glob
 from collections import defaultdict
 from datetime import datetime, date, timedelta
 from . import config
-from .common import load, save, path, iso, parse_iso, log, UTC, LOCAL
+from .common import load, save, path, iso, parse_iso, log, UTC, LOCAL, tz_of
 
 H = timedelta(hours=1)
 WINDOWS = {"30": 30, "90": 90, "365": 365, "all": None}
@@ -118,9 +118,9 @@ def window_hours(end, n=12):
     return [iso(e - k * H) for k in range(n)][::-1]
 
 
-def local_day_hours(d, h0, h1):
-    """ISO hours from local hour h0 on day d to local hour h1 (may be next day via h1>24)."""
-    start = datetime(d.year, d.month, d.day, tzinfo=LOCAL) + timedelta(hours=h0)
+def local_day_hours(d, h0, h1, tz=None):
+    """ISO hours from local hour h0 on day d to local hour h1 (may be next day via h1>24), in the station's time zone."""
+    start = datetime(d.year, d.month, d.day, tzinfo=tz or LOCAL) + timedelta(hours=h0)
     n = h1 - h0
     return [iso(start + k * H) for k in range(n + 1)]
 
@@ -261,15 +261,16 @@ class Source:
             # columns land at 8 PM / 8 AM local during daylight time. Accept either.
             def pick(hours, k):
                 for hh in hours:
-                    v = (self.p12.get(L, {}).get(iso(datetime(d.year, d.month, d.day, hh, tzinfo=LOCAL))) or {}).get(k)
+                    v = (self.p12.get(L, {}).get(iso(datetime(d.year, d.month, d.day, hh, tzinfo=tz_of(self.st)))) or {}).get(k)
                     if v is not None:
                         return v
             return pick((19, 20), "mx"), pick((7, 8), "mn")
-        return (self.agg(L, local_day_hours(d, 7, 19), "tmp", max),
-                self.agg(L, local_day_hours(d - timedelta(days=1), 19, 32), "tmp", min))
+        tz = tz_of(self.st)
+        return (self.agg(L, local_day_hours(d, 7, 19, tz), "tmp", max),
+                self.agg(L, local_day_hours(d - timedelta(days=1), 19, 32, tz), "tmp", min))
 
     def gust(self, L, d):
-        hrs = local_day_hours(d, 0, 23)
+        hrs = local_day_hours(d, 0, 23, tz_of(self.st))
         g = self.agg(L, hrs, "gust", max, need=0.5)
         if g is None and self.sid == "nws":
             g = self.agg(L, hrs, "wind", max, need=0.1)
@@ -323,6 +324,7 @@ def run(through=None):
     today = datetime.now(UTC).date()
     through = through or today - timedelta(days=1)
     daily = load_daily()
+    daily_st = {}
     cache, days_out = {}, defaultdict(dict)
     acc = defaultdict(Acc)                 # (window, st, src, L)
     rel = defaultdict(lambda: [[0, 0] for _ in range(11)])  # (window, st, src) -> bins of [n, wet]
@@ -330,10 +332,11 @@ def run(through=None):
     for st in config.STATIONS:
         sid_st = st["id"]
         asos, s4 = load_obs(sid_st)
+        daily_st[sid_st] = _months(["obs", "daily_st", sid_st])
         if not asos:
             log("no observations for", sid_st)
             continue
-        d0 = parse_iso(min(asos)).astimezone(LOCAL).date() + timedelta(days=1)
+        d0 = parse_iso(min(asos)).astimezone(tz_of(sid_st)).date() + timedelta(days=1)
         first_day = min(first_day or d0, d0)
         srcs = {sid: Source(sid, sid_st, cache) for sid in config.SOURCES}
         d = d0
@@ -343,12 +346,13 @@ def run(through=None):
             wins.append(f"y{d.year}")  # per-year scores, for "is it getting better?"
             ob = {}
             # --- temperatures
-            hi_h, lo_h = local_day_hours(d, 7, 19), local_day_hours(d - timedelta(days=1), 19, 32)
+            tzs = tz_of(sid_st)
+            hi_h, lo_h = local_day_hours(d, 7, 19, tzs), local_day_hours(d - timedelta(days=1), 19, 32, tzs)
             hv = [asos[t]["tmp"] for t in hi_h if t in asos and asos[t].get("tmp") is not None]
             lv = [asos[t]["tmp"] for t in lo_h if t in asos and asos[t].get("tmp") is not None]
             ob["hi"] = max(hv) if len(hv) >= 10 else None
             ob["lo"] = min(lv) if len(lv) >= 11 else None
-            day_hours = local_day_hours(d, 0, 23)
+            day_hours = local_day_hours(d, 0, 23, tzs)
             gv = [max(asos[t].get("gust") or 0, asos[t].get("wind") or 0) for t in day_hours if t in asos]
             ob["g"] = max(gv) if len(gv) >= 18 else None
             # --- precipitation, two 12 h periods ending 7 AM and 7 PM local (12Z / 00Z)
@@ -361,7 +365,10 @@ def run(through=None):
                 amt = sum(sv) if len(sv) >= 11 else (sum(av) if len(av) >= 10 else None)
                 per_obs[e] = {"pcp": amt, "ty": obs_type(hrs, asos) if amt and amt >= 0.01 else None}
             # --- snowfall: volunteer reports dated d cover ~7 AM d-1 to 7 AM d
-            reps = [r["snow"] for r in (daily.get(d.isoformat()) or {}).values() if r.get("snow") is not None]
+            dd = (daily_st.get(sid_st) or {}).get(d.isoformat())
+            if dd is None and sid_st in ("MTC", "DTW"):  # older days: the shared area around home
+                dd = daily.get(d.isoformat())
+            reps = [r["snow"] for r in (dd or {}).values() if r.get("snow") is not None]
             ob["sn"] = round(sum(reps) / len(reps), 1) if reps else None
             ob["p"] = round(sum(v["pcp"] for v in per_obs.values()), 2) if all(v["pcp"] is not None for v in per_obs.values()) else None
             ob["ty"] = next((v["ty"] for v in per_obs.values() if v["ty"]), None)
@@ -460,7 +467,7 @@ def run(through=None):
         "generated": iso(datetime.now(UTC)), "through": through.isoformat(),
         "first": first_day.isoformat() if first_day else None,
         "windows": {w: {"days": n, "start": (through - timedelta(days=n - 1)).isoformat() if n else (first_day.isoformat() if first_day else None)} for w, n in WINDOWS.items()},
-        "stations": [{"id": s["id"], "name": s["name"]} for s in config.STATIONS],
+        "stations": [{"id": s["id"], "name": s["name"], "area": s.get("area", s["name"])} for s in config.STATIONS],
         "sources": {k: {"name": v[0], "kind": v[1]} for k, v in config.SOURCES.items()},
         "m": m, "rel": rl, "qc": QC,
         "buckets": {"tb": TB, "pb": PB, "gb": GB, "hs": ["Winter", "Spring", "Summer", "Fall"]},

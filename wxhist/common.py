@@ -7,6 +7,11 @@ UTC = timezone.utc
 LOCAL = ZoneInfo(config.TZ)
 
 
+def tz_of(st_id):
+    st = config.STATION.get(st_id) if isinstance(st_id, str) else st_id
+    return ZoneInfo(st.get("tz", config.TZ)) if st else LOCAL
+
+
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 

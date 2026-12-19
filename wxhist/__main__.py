@@ -12,7 +12,14 @@ def main():
     ap.add_argument("--start", default="", help="YYYY-MM-DD, overrides --days")
     ap.add_argument("--end", default="", help="YYYY-MM-DD, default yesterday")
     ap.add_argument("--skip", default="", help="comma list: obs,stage4,models,nws")
+    ap.add_argument("--stations", default="", help="comma list of station ids to limit a backfill to, e.g. DET,FNT")
     a = ap.parse_args()
+    if a.stations:
+        from . import config
+        keep = set(a.stations.upper().split(","))
+        config.STATIONS[:] = [st for st in config.STATIONS if st["id"] in keep]
+        config.ONLY_STATIONS = True
+        log("limited to stations", [st["id"] for st in config.STATIONS])
     skip = set(filter(None, a.skip.split(",")))
     today = datetime.now(UTC).date()
     if a.cmd == "preview":
