@@ -908,7 +908,7 @@ let hListAll=false;
 function rStrip(){
  const v=viewOf('hourly'),el=$('strip');rVsel('hView','hourly');
  el.className=v==='side'?'strip':'';
- el.setAttribute('aria-label',v==='side'?'Hourly forecast, scroll sideways':v==='list'?'Hourly forecast list':'Hourly forecast chart, scroll sideways');
+ el.setAttribute('aria-label',v==='side'?'Hourly forecast, scroll sideways':v==='list'?'Hourly forecast list':'Hourly forecast chart');
  if(v==='list')return rStripList();
  if(v==='chart')return rStripChart();
  rStripSide();
@@ -919,80 +919,112 @@ function rDaily(){
  if(v!=='side')rOutlook();
 }
 [['hView','hourly',()=>rStrip()],['dView','daily',()=>rDaily()]].forEach(([id,k,fn])=>{const el=$(id);if(el)el.addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b||!D)return;CFG.views={...(CFG.views||{}),[k]:b.dataset.v};saveCFG();try{fn()}catch(err){console.error(err)}$(id).querySelector(`button[data-v="${b.dataset.v}"]`)?.focus()})});
-{let rt=null;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(D&&viewOf('daily')==='chart')try{rDaily()}catch(e){console.error(e)}},150)})}
+{let rt=null,lw=innerWidth;addEventListener('resize',()=>{if(innerWidth===lw)return;lw=innerWidth;clearTimeout(rt);rt=setTimeout(()=>{if(!D)return;try{if(viewOf('hourly')==='chart')rStrip();if(viewOf('daily')==='chart')rDaily()}catch(e){console.error(e)}},150)})}
 
-/* one hour's shared facts: label, temperature, feels, chance, amount */
+/* one hour's facts, shared by the list and the chart */
 function hourFacts(i){
  const h=D.hourly,t=parse(h.time[i]),s=new Date(t.getTime()-36e5),p=h.precipitation[i]??0,ty=D._ty[i],pp=h.precipitation_probability?.[i]??0,tp=h.temperature_2m[i],fl=D._fl[i];
- const amt=ty&&p>=.01?(ty==='snow'?`${Sn(p*D._slr[i])}${isMM()?' cm':' in'}`:P(p)):'';
- const aria=`${esc(hr12(s)+' to '+hr12(t))}: ${T(tp)} degrees${T(fl)!==T(tp)?', feels like '+T(fl):''}${pp>=20?', '+pp+' percent chance':''}${amt?', '+amt+' '+TY[ty][0]:''}. Open hour.`;
+ const amt=(ty&&p>=.01?(ty==='snow'?`${Sn(p*D._slr[i])} ${isMM()?'cm':'in'}`:P(p)):'').replace(/^\./,'0.');
+ const aria=`${esc(hr12(s)+' to '+hr12(t))}: ${T(tp)} degrees, feels like ${T(fl)}, ${pp} percent chance of rain or snow${amt?', '+amt+' of '+TY[ty][0].toLowerCase():''}. Open hour.`;
  return{t,s,p,ty,pp,tp,fl,amt,aria,nd:s.getHours()===0};
 }
-const hourLab=s=>CFG.clock==='24'?pad(s.getHours()):hr12(s).replace(':00','');
+const hourLab=s=>CFG.clock==='24'?pad(s.getHours())+':00':hr12(s);
+const dayLong=d=>`${DOWL[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}`;
 
+/* ---------- hourly list ---------- */
 function rStripList(){
- const h=D.hourly,a=D._i0+1,b=Math.min(h.time.length,D._i0+49),n=b-a,show=hListAll?n:Math.min(n,12);
- let o='<div class="hlist">',lastDay=null;
- for(let k=0;k<show;k++){const i=a+k,f=hourFacts(i),dk=f.s.toDateString();
-  if(dk!==lastDay){o+=`<div class="hday">${k===0?'Today, ':''}${DOWL[f.s.getDay()]}, ${MON[f.s.getMonth()]} ${f.s.getDate()}</div>`;lastDay=dk}
-  o+=`<a class="hrow go" href="#hour-${hid(h.time[i])}" aria-label="${f.aria}"><span class="t">${hourLab(f.s)}</span>${icon(h.weather_code[i],(h.is_day?.[i]??1)===1,f.ty)}<span class="tp">${T(f.tp)}°${T(f.fl)!==T(f.tp)?`<small>Feels ${T(f.fl)}°</small>`:''}</span><span class="pcb">${f.pp>0?`<i style="width:${Math.max(2,Math.round(f.pp*.5))}px"></i>`:''}${f.pp}%</span><span class="am" style="color:${f.ty?TY[f.ty][2]:'inherit'}">${f.amt}</span></a>`}
+ const h=D.hourly,a=D._i0+1,b=Math.min(h.time.length,D._i0+49),n=b-a,show=hListAll?n:Math.min(n,12),today=parse(h.time[D._i0]).toDateString();
+ let o='<div class="vl hl"><div class="r hdr" aria-hidden="true"><span>Time</span><span></span><span class="n">Temp</span><span class="n">Feels</span><span class="n">Chance</span><span class="n">Amount</span></div>';
+ for(let k=0;k<show;k++){const i=a+k,f=hourFacts(i);
+  if(k===0||f.nd)o+=`<div class="day">${k===0&&f.s.toDateString()===today?'Today':dayLong(f.s)}</div>`;
+  o+=`<a class="r go" href="#hour-${hid(h.time[i])}" aria-label="${f.aria}"><span class="m">${hourLab(f.s)}</span>${icon(h.weather_code[i],(h.is_day?.[i]??1)===1,f.ty)}<span class="n b">${T(f.tp)}°</span><span class="n m">${T(f.fl)}°</span><span class="n pc${f.pp<20?' lo':''}">${f.pp}%</span><span class="n am">${f.amt||'<span class="m">0</span>'}</span></a>`}
  o+='</div>';
  if(n>12)o+=`<button type="button" class="hmore" id="hMore" aria-expanded="${hListAll}">${hListAll?'Show fewer hours':`Show all ${n} hours`}</button>`;
+ o+=`<p class="vkey">Feels: what the temperature feels like with wind and humidity. Chance: chance of rain or snow that hour. Amount: rain in ${isMM()?'mm':'inches'} of water, snow in ${isMM()?'cm':'inches'} on the ground.</p>`;
  $('strip').innerHTML=o;
  const m=$('hMore');if(m)m.onclick=()=>{hListAll=!hListAll;rStripList();$('hMore')?.focus()};
 }
 
-function rStripChart(){
- const h=D.hourly,a=D._i0+1,b=Math.min(h.time.length,D._i0+49),n=b-a,cw=30,W=n*cw,H=206,base=164,barMax=118;
- const F=[...Array(n).keys()].map(k=>hourFacts(a+k)),tt=F.map(f=>T(f.tp)),lo=Math.min(...tt),hi=Math.max(...tt),span=Math.max(hi-lo,6);
- const X=k=>k*cw+cw/2,Y=v=>34+(1-(v-lo)/span)*96;
- let svg=`<svg class="vch" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="Hourly chart: temperature line over chance-of-precipitation bars">`;
- F.forEach((f,k)=>{svg+=`<a href="#hour-${hid(h.time[a+k])}" aria-label="${f.aria}"><rect class="hit" x="${k*cw}" y="0" width="${cw}" height="${H}" rx="6"/></a>`});
- svg+='<g class="nop" aria-hidden="true">';
- svg+=`<line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="var(--line)"/>`;
- F.forEach((f,k)=>{if(f.nd)svg+=`<line x1="${k*cw}" y1="14" x2="${k*cw}" y2="${H-4}" stroke="var(--line)"/>`;
-  const bh=Math.round(f.pp/100*barMax);if(bh>0)svg+=`<rect x="${X(k)-9}" y="${base-bh}" width="18" height="${bh}" rx="3" fill="${f.ty?TY[f.ty][2]:'var(--rain)'}" opacity=".28"/>`});
- const pts=F.map((f,k)=>`${X(k)},${Y(tt[k]).toFixed(1)}`).join(' ');
- svg+=`<polyline points="${pts}" fill="none" stroke="var(--warm)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
- const lab=k=>k%3===0||tt[k]===hi&&tt.indexOf(hi)===k||tt[k]===lo&&tt.indexOf(lo)===k;
- F.forEach((f,k)=>{const y=Y(tt[k]);svg+=`<circle cx="${X(k)}" cy="${y.toFixed(1)}" r="${lab(k)?3.5:2}" fill="var(--warm)"/>`;
-  if(lab(k))svg+=`<text x="${X(k)}" y="${(y-9).toFixed(1)}" text-anchor="middle" class="b">${tt[k]}°</text>`;
-  if(f.pp>=20&&(k%3===0||f.pp===Math.max(...F.slice(Math.max(0,k-1),k+2).map(x=>x.pp))))svg+=`<text x="${X(k)}" y="${base-Math.round(f.pp/100*barMax)-4}" text-anchor="middle" class="pc">${f.pp}%</text>`;
-  if(f.nd)svg+=`<text x="${k*cw+4}" y="12" class="b">${DOW[f.s.getDay()]}</text>`;
-  if(k%3===0)svg+=`<text x="${X(k)}" y="${base+18}" text-anchor="middle">${CFG.clock==='24'?pad(f.s.getHours()):hr12(f.s).replace(':00','').replace(' AM','a').replace(' PM','p')}</text>`;
-  if(f.amt)svg+=`<text x="${X(k)}" y="${base+34}" text-anchor="middle" class="b" style="fill:${TY[f.ty][2]}">${f.amt.replace(' in','"').replace(' cm','').replace(/ mm$/,'')}</text>`});
- svg+='</g></svg>';
- const s=summary(a,b),unitP=isMM()?(s.types.includes('snow')?(s.types.some(x=>x!=='snow')?'mm, snow in cm':'cm'):'mm'):'in';
- const leg=`<div class="vleg"><span><i style="background:var(--warm)"></i>Temperature °${isC()?'C':'F'}</span><span><i class="sq" style="background:var(--rain);opacity:.45"></i>Chance of rain or snow</span>${F.some(f=>f.amt)?`<span>Numbers under the hours: amount (${unitP})</span>`:''}</div>`;
- $('strip').innerHTML=`<div class="hscroll">${svg}</div>${leg}<p class="vsum">${esc(sentence(s,false))} Temperatures ${lo}° to ${hi}°.</p>`;
-}
-
-function dayFacts(d,j){const amt=dayAmt(d),chance=dayChance(d),name=j===0?'Today':DOW[d.d.getDay()];
- return{amt,chance,name,date:`${d.d.getMonth()+1}/${d.d.getDate()}`,aria:`${j===0?'Today':DOWL[d.d.getDay()]}: high ${T(d.hi)}, night low ${T(d.lo)}${chance>=20?', '+chance+' percent chance':''}${amt?', '+amt:''}${d.conf?', '+d.conf.toLowerCase()+' confidence':''}. Open day.`}}
-
+/* ---------- 10-day list ---------- */
+function dayFacts(d,j){const amt=dayAmt(d).replace(/^\./,'0.'),chance=dayChance(d)??0,name=j===0?'Today':`${DOW[d.d.getDay()]} ${d.d.getDate()}`;
+ return{amt,chance,name,aria:`${j===0?'Today':dayLong(d.d)}: high ${T(d.hi)}, night low ${T(d.lo)}, ${chance} percent chance of rain or snow${amt?', '+amt:''}. Open day.`}}
 function rDailyList(){
- const ds=D._days,mn=Math.min(...ds.map(d=>d.lo)),mx=Math.max(...ds.map(d=>d.hi)),X=v=>(v-mn)/(mx-mn||1)*100;
- $('days').innerHTML='<div class="dlist">'+ds.map((d,j)=>{const f=dayFacts(d,j),l=X(d.lo),r=X(d.hi);
-  return `<a class="drow go" href="#day-${d.key.replace(/-/g,'')}" aria-label="${f.aria}"><span class="dn">${f.name}<small>${d.conf?`<b style="background:${CC[d.conf]}"></b>`:''}${f.date}</small></span>${icon(d.code,true,d.ty)}<span class="pp">${f.chance>=20?f.chance+'%':''}${f.amt?`<small style="color:${d.ty?TY[d.ty][2]:'inherit'}">${esc(f.amt)}</small>`:''}</span><span class="rb" aria-hidden="true"><i style="left:${l.toFixed(1)}%;width:${Math.max(r-l,3).toFixed(1)}%"></i></span><span class="hi">${T(d.hi)}°</span><span class="lo">${T(d.lo)}°</span></a>`}).join('')+'</div><p class="dleg">Bar: the day\'s high and that night\'s low, sundown to sunrise, on one shared scale. Dot by the date = forecast confidence.</p>';
+ const ds=D._days;
+ $('days').innerHTML='<div class="vl dl"><div class="r hdr" aria-hidden="true"><span>Day</span><span></span><span class="n">High</span><span class="n">Low</span><span class="n">Chance</span><span class="n">Amount</span></div>'+ds.map((d,j)=>{const f=dayFacts(d,j);
+  return `<a class="r go" href="#day-${d.key.replace(/-/g,'')}" aria-label="${f.aria}"><span class="b">${f.name}</span>${icon(d.code,true,d.ty)}<span class="n b">${T(d.hi)}°</span><span class="n m">${T(d.lo)}°</span><span class="n pc${f.chance<20?' lo':''}">${f.chance}%</span><span class="n am">${f.amt?esc(f.amt.replace(/^\./,'0.')):'<span class="m">0</span>'}</span></a>`}).join('')+`</div><p class="vkey">Low: that night's low, sundown to sunrise. Chance: chance of rain or snow that day. Amount: rain in ${isMM()?'mm':'inches'} of water, snow on the ground.</p>`;
 }
 
+/* ---------- shared chart helpers ---------- */
+function niceTicks(lo,hi,want=4){const raw=Math.max(hi-lo,1)/(want-1),mag=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].map(m=>m*mag).find(s=>s>=raw);
+ const out=[];for(let v=Math.floor(lo/step)*step;v<=Math.ceil(hi/step)*step+1e-9;v+=step)out.push(Math.round(v*1e6)/1e6);return out}
+const dot=(x,y,c)=>`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${c}" stroke="var(--card)" stroke-width="2"/>`;
+const txt=(x,y,s,cls='',W=1e9)=>{const anc=x<24?'start':x>W-24?'end':'middle';return`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anc}"${cls?` class="${cls}"`:''}>${s}</text>`};
+/* tap, drag or arrow keys move a marker across n slots; Enter opens the slot */
+function bindScrub(wrap,n,L,pw,show,href){
+ let idx=0;const sw=pw/n;
+ const set=k=>{idx=Math.max(0,Math.min(n-1,k));const x=(L+(idx+.5)*sw).toFixed(1);wrap.querySelectorAll('.xh').forEach(l=>{l.setAttribute('x1',x);l.setAttribute('x2',x);l.classList.add('on')});show(idx)};
+ const at=e=>{const r=wrap.getBoundingClientRect(),sv=wrap.querySelector('svg'),vw=sv?.viewBox?.baseVal?.width||r.width;return Math.floor(((e.clientX-r.left)*vw/(r.width||vw)-L)/sw)};
+ wrap.addEventListener('pointerdown',e=>set(at(e)));
+ wrap.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons)set(at(e))});
+ wrap.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){set(idx+1);e.preventDefault();e.stopPropagation()}else if(e.key==='ArrowLeft'){set(idx-1);e.preventDefault();e.stopPropagation()}else if(e.key==='Enter'){location.hash=href(idx)}});
+ show(0);
+}
+
+/* ---------- hourly chart: temperature panel over a chance-of-precipitation panel, same time axis ---------- */
+function rStripChart(){
+ const h=D.hourly,a=D._i0+1,b=Math.min(h.time.length,D._i0+49),n=b-a;
+ const W=Math.max(280,Math.round($('strip').clientWidth||326)),L=42,R=12,pw=W-L-R,sw=pw/n,X=k=>L+(k+.5)*sw,XE=k=>L+k*sw;
+ const F=[...Array(n).keys()].map(k=>hourFacts(a+k)),tt=F.map(f=>T(f.tp)),tv=F.map(f=>isC()?(f.tp-32)*5/9:f.tp),hi=Math.max(...tt),lo=Math.min(...tt),kHi=tt.indexOf(hi),kLo=tt.indexOf(lo);
+ const tk=niceTicks(lo,hi,4),t0=tk[0],t1=tk[tk.length-1];
+ // temperature
+ const H1=156,top=40,bot=142,Y=v=>bot-(v-t0)/(t1-t0||1)*(bot-top);
+ let s1=`<svg class="vc" viewBox="0 0 ${W} ${H1}" height="${H1}" aria-hidden="true">`;
+ tk.forEach(v=>{s1+=`<line class="grid" x1="${L}" x2="${W-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${L-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${v}°</text>`});
+ F.forEach((f,k)=>{if(f.nd){const x=XE(k).toFixed(1);s1+=`<line class="grid" x1="${x}" x2="${x}" y1="4" y2="${bot}"/><text x="${(XE(k)+4).toFixed(1)}" y="14" class="k">${DOWL[f.s.getDay()]}</text>`}});
+ if(!F.slice(0,6).some(f=>f.nd))s1+=`<text x="${L+2}" y="14" class="k">Today</text>`;
+ s1+=`<line class="xh" x1="0" x2="0" y1="4" y2="${bot}"/>`;
+ s1+=`<polyline points="${F.map((f,k)=>X(k).toFixed(1)+','+Y(tv[k]).toFixed(1)).join(' ')}" fill="none" stroke="var(--warm)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+ const lab=[];
+ if(kHi>3)lab.push([kHi,`High ${hi}°`,-1]);
+ if(kLo>3&&Math.abs(kLo-kHi)>3)lab.push([kLo,`Low ${lo}°`,1]);
+ lab.forEach(([k,s,dir])=>{const y=Y(tv[k]);s1+=dot(X(k),y,'var(--warm)')+txt(X(k),dir<0?y-10:y+18,s,'k',W)});
+ {const y=Y(tv[0]),up=tv[Math.min(3,n-1)]<=tv[0];s1+=dot(X(0),y,'var(--warm)')+`<text x="${(X(0)+8).toFixed(1)}" y="${(up?y-10:y+18).toFixed(1)}" class="k">Now ${tt[0]}°</text>`}
+ s1+='</svg>';
+ // chance of rain or snow
+ const H2=118,pt=20,pb=82,Yp=p=>pb-p/100*(pb-pt),bw=Math.max(2,Math.min(24,sw-1.5)),pk=F.reduce((m,f,k)=>f.pp>F[m].pp?k:m,0);
+ let s2=`<svg class="vc" viewBox="0 0 ${W} ${H2}" height="${H2}" aria-hidden="true">`;
+ [0,50,100].forEach(v=>{s2+=`<line class="grid" x1="${L}" x2="${W-R}" y1="${Yp(v)}" y2="${Yp(v)}"/><text x="${L-6}" y="${Yp(v)+4}" text-anchor="end">${v}%</text>`});
+ F.forEach((f,k)=>{if(f.nd){const x=XE(k).toFixed(1);s2+=`<line class="grid" x1="${x}" x2="${x}" y1="${pt}" y2="${pb}"/>`}
+  if(f.pp>=10){const x=X(k)-bw/2,y=Yp(f.pp),r=Math.min(2,bw/2,pb-y);s2+=`<path d="M${x.toFixed(1)} ${pb}V${(y+r).toFixed(1)}Q${x.toFixed(1)} ${y.toFixed(1)} ${(x+r).toFixed(1)} ${y.toFixed(1)}H${(x+bw-r).toFixed(1)}Q${(x+bw).toFixed(1)} ${y.toFixed(1)} ${(x+bw).toFixed(1)} ${(y+r).toFixed(1)}V${pb}Z" fill="var(--rain)"/>`}});
+ if(F[pk].pp>=20)s2+=txt(X(pk),Yp(F[pk].pp)-5,`${F[pk].pp}%`,'k',W);
+ s2+=`<line class="xh" x1="0" x2="0" y1="${pt}" y2="${pb}"/>`;
+ // time axis: day names at midnight, noon between, now at the start
+ const ticksX=[];F.forEach((f,k)=>{const hh=f.s.getHours();if(hh===0)ticksX.push([XE(k),DOW[f.s.getDay()],'k']);else if(hh===12)ticksX.push([XE(k),CFG.clock==='24'?'12:00':'Noon','']);else if(hh%6===0)s2+=`<line class="grid" x1="${XE(k).toFixed(1)}" x2="${XE(k).toFixed(1)}" y1="${pb}" y2="${pb+4}"/>`});
+ if(!ticksX.some(t=>t[0]-L<44))ticksX.unshift([L,'Now','k']);
+ ticksX.forEach(([x,s,c])=>{s2+=`<line class="grid" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${pb}" y2="${pb+6}"/>`+txt(x,pb+22,s,c,W)});
+ s2+='</svg>';
+ const sm=summary(a,b),dry=F.every(f=>f.pp<10),sen=sentence(sm,false);
+ $('strip').innerHTML=`<p class="vmsg">${esc(sen==='Dry.'?'No rain or snow in the next 48 hours.':sen)} Low ${lo}°, high ${hi}°.</p><div class="vro" id="hRo" aria-live="polite"></div><div class="vcw" id="hCw" tabindex="0" role="group" aria-label="Hourly chart. Use the left and right arrow keys to move between hours and Enter to open one."><div class="vcap">Temperature <span>°${isC()?'C':'F'}</span></div>${s1}<div class="vcap">Chance of rain or snow <span>each hour${dry?', all under 10%':', bars from 10% up'}</span></div>${s2}</div><p class="vfoot">Tap or drag across the chart to read any hour.</p>`;
+ bindScrub($('hCw'),n,L,pw,k=>{const f=F[k];$('hRo').innerHTML=`<b>${k===0?'Now':esc(DOW[f.s.getDay()]+' '+hr12(f.s))}</b><span>${tt[k]}°, feels ${T(f.fl)}°</span><span>${f.pp}% chance${f.amt?', '+esc(f.amt)+' '+TY[f.ty][1]:''}</span><a href="#hour-${hid(h.time[a+k])}">Open hour ›</a>`},k=>'hour-'+hid(h.time[a+k]));
+}
+
+/* ---------- 10-day chart: highs and night lows on one temperature axis ---------- */
 function rDailyChart(){
- const ds=D._days,n=ds.length,W=Math.max(300,Math.round($('days').clientWidth||330)),cw=W/n,H=236,top=30,bot=H-70;
- const his=ds.map(d=>T(d.hi)),los=ds.map(d=>T(d.lo)),mn=Math.min(...los),mx=Math.max(...his),Y=v=>top+(1-(v-mn)/(mx-mn||1))*(bot-top),X=j=>j*cw+cw/2;
- const hp=his.map((v,j)=>`${X(j).toFixed(1)},${Y(v).toFixed(1)}`),lp=los.map((v,j)=>`${X(j).toFixed(1)},${Y(v).toFixed(1)}`);
- let svg=`<svg class="vch" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="group" aria-label="10-day chart: daily highs and night lows">`;
- ds.forEach((d,j)=>{svg+=`<a href="#day-${d.key.replace(/-/g,'')}" aria-label="${dayFacts(d,j).aria}"><rect class="hit" x="${(j*cw).toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H}" rx="8"/></a>`});
- svg+=`<g class="nop" aria-hidden="true"><polygon points="${hp.join(' ')} ${lp.slice().reverse().join(' ')}" fill="var(--hover)"/>`;
- svg+=`<polyline points="${hp.join(' ')}" fill="none" stroke="var(--warm)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${lp.join(' ')}" fill="none" stroke="var(--cool)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
- ds.forEach((d,j)=>{const f=dayFacts(d,j),x=X(j).toFixed(1);
-  svg+=`<circle cx="${x}" cy="${Y(his[j]).toFixed(1)}" r="3.5" fill="var(--warm)"/><circle cx="${x}" cy="${Y(los[j]).toFixed(1)}" r="3.5" fill="var(--cool)"/>`;
-  svg+=`<text x="${x}" y="${(Y(his[j])-9).toFixed(1)}" text-anchor="middle" class="b">${his[j]}°</text><text x="${x}" y="${(Y(los[j])+18).toFixed(1)}" text-anchor="middle">${los[j]}°</text>`;
-  svg+=`<text x="${x}" y="${bot+38}" text-anchor="middle" class="b">${f.name}</text><text x="${x}" y="${bot+52}" text-anchor="middle">${f.date}</text>`;
-  if(f.chance>=20)svg+=`<text x="${x}" y="${bot+66}" text-anchor="middle" class="pc" style="fill:${d.ty?TY[d.ty][2]:'var(--rainT)'}">${f.chance}%</text>`});
- svg+='</g></svg>';
- const cold=los.indexOf(mn),warm=his.indexOf(mx);
- const sum=`Coldest night: ${cold===0?'tonight':DOWL[ds[cold].d.getDay()]+' night'} at ${mn}°. Warmest day: ${warm===0?'today':DOWL[ds[warm].d.getDay()]} at ${mx}°.`;
- $('days').innerHTML=`<div class="hscroll">${svg}</div><div class="vleg"><span><i style="background:var(--warm)"></i>High</span><span><i style="background:var(--cool)"></i>Night low</span><span>% = chance of rain or snow</span></div><p class="vsum">${esc(sum)}</p><p class="dleg">Night low runs sundown to sunrise, so a 4 AM Tuesday low counts as Monday night.</p>`;
+ const ds=D._days,n=ds.length,W=Math.max(280,Math.round($('days').clientWidth||326)),L=34,R=6,pw=W-L-R,cw=pw/n,X=j=>L+(j+.5)*cw;
+ const his=ds.map(d=>T(d.hi)),los=ds.map(d=>T(d.lo)),mn=Math.min(...los),mx=Math.max(...his),jw=his.indexOf(mx),jc=los.indexOf(mn);
+ const tk=niceTicks(mn,mx,4),t0=tk[0],t1=tk[tk.length-1],H=214,top=30,bot=170,Y=v=>bot-(v-t0)/(t1-t0||1)*(bot-top);
+ let s=`<svg class="vc" viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true"><rect class="today" x="${L}" y="18" width="${cw.toFixed(1)}" height="${H-18}" rx="8"/><text x="${L+2}" y="12" class="k">Today</text>`;
+ tk.forEach(v=>{s+=`<line class="grid" x1="${L}" x2="${W-R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text x="${L-6}" y="${(Y(v)+4).toFixed(1)}" text-anchor="end">${v}°</text>`});
+  const line=(arr,c)=>`<polyline points="${arr.map((v,j)=>X(j).toFixed(1)+','+Y(v).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+ s+=`<line class="xh" x1="0" x2="0" y1="18" y2="${bot}"/>`;s+=line(his,'var(--warm)')+line(los,'var(--cool)');
+ his.forEach((v,j)=>s+=dot(X(j),Y(v),'var(--warm)'));los.forEach((v,j)=>s+=dot(X(j),Y(v),'var(--cool)'));
+ // names at the line ends, values only at the warmest day and the coldest night
+ s+=txt(X(jw),Y(mx)-10,`${mx}°`,'k',W-R)+txt(X(jc),Y(mn)+19,`${mn}°`,'k',W-R);
+ ds.forEach((d,j)=>{s+=`<text x="${X(j).toFixed(1)}" y="${bot+22}" text-anchor="middle" class="k s">${DOW[d.d.getDay()]}</text><text x="${X(j).toFixed(1)}" y="${bot+37}" text-anchor="middle" class="s">${d.d.getDate()}</text>`});
+ s+='</svg>';
+ const nm=j=>j===0?'today':DOWL[ds[j].d.getDay()];
+ $('days').innerHTML=`<p class="vmsg">Coldest: ${jc===0?'tonight':nm(jc)+' night'} at ${mn}°. Warmest: ${nm(jw)} at ${mx}°.</p><div class="vro" id="dRo" aria-live="polite"></div><div class="vcw" id="dCw" tabindex="0" role="group" aria-label="10-day chart of highs and night lows. Use the left and right arrow keys to move between days and Enter to open one."><div class="vcap vleg2"><span><i style="background:var(--warm)"></i>High</span><span><i style="background:var(--cool)"></i>Night low</span><span>°${isC()?'C':'F'}</span></div>${s}</div><p class="vfoot">Tap a day to read it. Night low runs sundown to sunrise, so a 4 AM Tuesday low counts as Monday night.</p>`;
+ bindScrub($('dCw'),n,L,pw,j=>{const d=ds[j],f=dayFacts(d,j);$('dRo').innerHTML=`<b>${j===0?'Today':esc(DOW[d.d.getDay()]+' '+(d.d.getMonth()+1)+'/'+d.d.getDate())}</b><span>High ${his[j]}°, low ${los[j]}°</span><span>${f.chance}% chance${f.amt?', '+esc(f.amt):''}</span><a href="#day-${d.key.replace(/-/g,'')}">Open day ›</a>`},j=>'day-'+ds[j].key.replace(/-/g,''));
 }
 
 /* ================= tiles ================= */
@@ -2018,43 +2050,46 @@ main>#hourly{order:1}main>#daily{order:2}main>#radar-card{order:3}main>#details{
 .vsel button{flex:1;min-height:44px;border:0;border-radius:9px;background:none;font:600 14px Inter,system-ui,sans-serif;color:var(--mute);cursor:pointer}
 .vsel button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .vsel button:hover{color:var(--ink)}
-.hlist,.dlist{display:flex;flex-direction:column}
-.hrow{display:grid;grid-template-columns:52px 28px 54px minmax(0,1fr) 58px;gap:8px;align-items:center;padding:6px 4px;border-top:1px solid var(--line);font-size:15px;min-height:46px;border-radius:0}
-.hrow .t{font-size:13px;font-weight:600;color:var(--mute)}
-.hrow svg{width:26px;height:26px}
-.hrow .tp{font-weight:700;line-height:1.15}
-.hrow .tp small{display:block;font-size:11px;font-weight:500;color:var(--mute)}
-.pcb{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:var(--rainT)}
-.pcb i{display:block;height:6px;border-radius:3px;background:var(--rain);flex:none}
-.hrow .am{text-align:right;font-size:13px;font-weight:700}
-.hday{font-size:13px;font-weight:700;padding:12px 4px 4px;border-top:1px solid var(--line)}
-.hlist .hday:first-child{padding-top:2px;border-top:0}
-.hmore{display:block;width:100%;min-height:44px;margin-top:6px;border:1px solid var(--line);background:none;border-radius:10px;font-weight:600;font-size:14px;color:var(--ink);cursor:pointer}
-.hscroll{overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
-svg.vch{display:block;overflow:visible}
-svg.vch text{font:11px Inter,system-ui,sans-serif;fill:var(--mute)}
-svg.vch text.b{font-weight:700;fill:var(--ink)}
-svg.vch text.pc{font-weight:700;fill:var(--rainT)}
-svg.vch a rect.hit{fill:transparent}
-svg.vch a:hover rect.hit,svg.vch a:focus rect.hit{fill:var(--hover)}
-svg.vch a:focus{outline:none}
-svg.vch a:focus-visible rect.hit{stroke:var(--rain);stroke-width:2}
-svg.vch .nop{pointer-events:none}
-.vleg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-top:6px}
-.vleg span{display:inline-flex;align-items:center;gap:6px}
-.vleg i{display:inline-block;width:14px;height:3px;border-radius:2px}
-.vleg i.sq{width:10px;height:10px;border-radius:2px}
-.vsum{margin:8px 0 0;font-size:14px;font-weight:600}
-.drow{display:grid;grid-template-columns:50px 28px 62px minmax(0,1fr) 34px 30px;gap:8px;align-items:center;padding:8px 4px;border-top:1px solid var(--line);font-size:15px;min-height:50px;border-radius:0}
-.dlist .drow:first-child{border-top:0}
-.drow .dn{font-weight:700;line-height:1.2}
-.drow .dn small{display:block;font-weight:600;font-size:11px;color:var(--mute)}
-.drow .dn small b{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
-.drow svg{width:28px;height:28px}
-.drow .pp{font-size:12px;line-height:1.25;font-weight:650;color:var(--rainT)}
-.drow .pp small{display:block;font-weight:700}
-.drow .hi{font-weight:700;text-align:right}
-.drow .lo{color:var(--mute)}
+/* lists: one header row, fixed columns, every row the same height */
+.vl{display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.vl .r{display:grid;align-items:center;column-gap:6px;min-height:44px;padding:0 4px;border-top:1px solid var(--line);font-size:15px;border-radius:0;white-space:nowrap}
+.vl .r>*{overflow:hidden;text-overflow:ellipsis}
+.vl .r svg{width:24px;height:24px;display:block}
+.vl .hdr{min-height:28px;border-top:0;font-size:12px;font-weight:600;color:var(--mute);white-space:nowrap}
+.vl .n{text-align:right}
+.vl .b{font-weight:700}
+.vl .m{color:var(--mute)}
+.vl .pc{color:var(--rainT);font-weight:600}
+.vl .pc.lo{color:var(--mute);font-weight:400}
+.vl .am{font-size:14px;font-weight:600}
+.hl .r{grid-template-columns:52px 24px 40px 40px 50px minmax(0,1fr)}
+.hl .r>span:first-child{font-size:14px}
+.dl .r{grid-template-columns:60px 24px 40px 40px 48px minmax(0,1fr)}
+.dl .am{font-size:13px}
+.vl .day{min-height:32px;padding-top:6px;border-top:1px solid var(--line);font-size:13px;font-weight:700;display:flex;align-items:flex-end;padding-left:4px}
+.vkey{font-size:12px;color:var(--mute);margin:8px 4px 0}
+.hmore{display:block;width:100%;min-height:44px;margin-top:8px;border:1px solid var(--line);background:none;border-radius:10px;font-weight:600;font-size:14px;color:var(--ink);cursor:pointer}
+/* charts */
+.vmsg{margin:0 0 10px;font-size:15px;font-weight:650;line-height:1.35}
+.vro{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;font-size:14px;margin:0 0 6px;padding:6px 10px;border-radius:10px;background:var(--hover)}
+.vro a{font-weight:700;color:var(--rainT);text-decoration:none;margin-left:auto}
+.vcap{font-size:13px;font-weight:600;color:var(--ink);margin:10px 0 2px}
+.vcap span{font-weight:400;color:var(--mute)}
+.vcw{position:relative;touch-action:pan-y;cursor:crosshair;border-radius:8px}
+.vcw:focus-visible{outline:3px solid var(--rain);outline-offset:2px}
+svg.vc{display:block;width:100%;overflow:visible}
+svg.vc text{font:12px Inter,system-ui,sans-serif;fill:var(--mute)}
+svg.vc text.k{font-weight:700;fill:var(--ink)}
+svg.vc text.s{font-size:11px}
+.vleg2{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+.vleg2 span{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--ink)}
+.vleg2 span:last-child{font-weight:400;color:var(--mute)}
+.vleg2 i{display:inline-block;width:16px;height:3px;border-radius:2px}
+svg.vc .grid{stroke:var(--line);stroke-width:1}
+svg.vc .xh{stroke:var(--mute);stroke-width:1;opacity:0}
+svg.vc .xh.on{opacity:1}
+svg.vc .today{fill:var(--hover)}
+.vfoot{font-size:12px;color:var(--mute);margin:8px 2px 0}
 #locSaved{width:100%;display:flex;flex-wrap:wrap;gap:8px}
 #locSaved .sp{display:inline-flex;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
 #locSaved .sp button{all:unset;cursor:pointer;padding:8px 12px;font-size:14px;font-weight:600;color:#fff}
