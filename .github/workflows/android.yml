@@ -1,0 +1,24 @@
+name: Android build check
+on:
+  push:
+    paths: ["android/**", "index.html", ".github/workflows/android.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Bundle the current web app
+        run: cp index.html android/app/src/main/assets/index.html
+      - name: Build
+        working-directory: android
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: "0.2.${{ github.run_number }}"
+        run: ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: clearsky-debug-apk, path: android/app/build/outputs/apk/debug/*.apk, retention-days: 14}
