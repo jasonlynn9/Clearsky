@@ -15,13 +15,12 @@ jobs:
       WX_USER_AGENT: ${{ vars.WX_USER_AGENT || 'Clearsky-history/0.1 (personal weather app)' }}
       WX_ACCUWEATHER_KEY: ${{ secrets.ACCUWEATHER_KEY }}
     steps:
-      - name: Stop after the trial
-        run: '[ "$(date -u +%Y%m%d)" -le 20270102 ] || { echo "Trial over"; exit 0; }'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m wxhist accu
+      - name: Collect (stops itself after the trial ends)
+        run: '[ "$(date -u +%Y%m%d)" -le 20270102 ] && python -m wxhist accu || echo "Trial over, nothing collected"'
       - name: Save data
         run: |
           git config user.name "clearsky-bot"
