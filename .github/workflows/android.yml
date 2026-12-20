@@ -14,11 +14,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Bundle the current web app
         run: cp index.html android/app/src/main/assets/index.html
+      - name: Use the fixed test signing key, if it is set
+        env:
+          KS: ${{ secrets.CLEARSKY_TEST_KEYSTORE }}
+        run: |
+          if [ -n "$KS" ]; then
+            printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/test.keystore"
+            echo "TEST_KEYSTORE_PATH=$RUNNER_TEMP/test.keystore" >> "$GITHUB_ENV"
+            echo "Signing with the fixed test key."
+          else
+            echo "::warning::CLEARSKY_TEST_KEYSTORE is not set, so this build is signed with a one-off debug key and will not install over earlier builds."
+          fi
       - name: Build
         working-directory: android
         env:
           APP_VERSION_CODE: ${{ github.run_number }}
           APP_VERSION_NAME: "0.2.${{ github.run_number }}"
+          TEST_STORE_PASSWORD: ${{ secrets.CLEARSKY_TEST_STORE_PASSWORD }}
+          TEST_KEY_ALIAS: ${{ secrets.CLEARSKY_TEST_KEY_ALIAS }}
+          TEST_KEY_PASSWORD: ${{ secrets.CLEARSKY_TEST_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with: {name: clearsky-debug-apk, path: android/app/build/outputs/apk/debug/*.apk, retention-days: 14}
