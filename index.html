@@ -109,7 +109,7 @@ nav.jump a:hover,nav.jump a[aria-current=page]{opacity:1;border-color:#fff}
 .hero{background:linear-gradient(var(--sky),var(--sky2));color:#fff;padding:18px 16px 26px}
 .hero .in{max-width:1240px;margin:0 auto;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 @media(min-width:900px){.hero .in{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:center}}
-.hero a.go:hover{background:rgba(255,255,255,.08)}
+.hero .in a.go:hover{background:rgba(255,255,255,.08)}
 .now{display:flex;gap:14px;align-items:center}
 .now svg{width:84px;height:84px;flex:none}
 .big{font-size:76px;font-weight:800;line-height:1;letter-spacing:-.03em}
@@ -143,6 +143,10 @@ a.chip:hover{background:rgba(255,255,255,.24)}
    <div class="chips" id="nowChips"></div>
   </div>
  </div>
+ <div class="hcards">
+  <section class="card span" id="stormCard" style="display:none"></section>
+  <section class="card span" id="periods"></section>
+ </div>
 </section>
 
 <style>
@@ -164,8 +168,6 @@ main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
 .hr .amt small{display:block;font-weight:600}
 </style>
 <main>
-<section class="card span" id="stormCard" style="display:none"></section>
-<section class="card span" id="periods"></section>
 <section class="card span" id="hourly">
  <div class="hd"><h2>Next 48 hours</h2><span>Tap any hour for detail</span></div>
  <div class="vsel" id="hView" role="group" aria-label="Hourly view"></div>
@@ -1988,6 +1990,8 @@ header.top{background:var(--skyA);padding:calc(10px + max(env(safe-area-inset-to
 .hero{background:linear-gradient(180deg,var(--skyA) 0%,var(--skyB) 100%);padding:8px 16px 22px;position:relative;overflow:hidden;transition:background .8s}
 .hero::after{content:"";position:absolute;inset:auto -20% -60% -20%;height:70%;background:radial-gradient(closest-side,rgba(255,255,255,.12),transparent);pointer-events:none}
 .hero .in{position:relative;z-index:1}
+/* the storm card and the tonight-and-tomorrow card sit inside the header, so its background ends below them */
+.hcards{position:relative;z-index:1;max-width:1240px;margin:18px auto 0;display:grid;gap:14px;grid-template-columns:minmax(0,1fr);color:var(--ink)}
 .loc button{font-size:20px;font-weight:700;letter-spacing:-.01em}
 .loc small{font-size:12px;opacity:.75}
 .hb{width:42px;height:42px;min-height:42px;padding:0;border-radius:50%;display:inline-grid;place-items:center;background:rgba(255,255,255,.14);backdrop-filter:blur(8px)}
