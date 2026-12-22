@@ -17,6 +17,18 @@ android {
     }
 
     signingConfigs {
+        // One fixed test key for CI debug builds, so each new test build installs
+        // straight over the last one. The workflow sets TEST_KEYSTORE_PATH from the
+        // CLEARSKY_TEST_KEYSTORE secret; without it the build uses Gradle's own debug key.
+        create("test") {
+            val ks = System.getenv("TEST_KEYSTORE_PATH")?.takeIf { it.isNotEmpty() }
+            if (ks != null) {
+                storeFile = file(ks)
+                storePassword = System.getenv("TEST_STORE_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "android"
+                keyAlias = System.getenv("TEST_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "androiddebugkey"
+                keyPassword = System.getenv("TEST_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: "android"
+            }
+        }
         create("release") {
             val ks = System.getenv("SIGNING_KEYSTORE_PATH")
             if (ks != null) {
@@ -30,6 +42,9 @@ android {
     buildFeatures { buildConfig = true }
 
     buildTypes {
+        debug {
+            if (!System.getenv("TEST_KEYSTORE_PATH").isNullOrEmpty()) signingConfig = signingConfigs.getByName("test")
+        }
         release {
             isMinifyEnabled = false
             if (System.getenv("SIGNING_KEYSTORE_PATH") != null) signingConfig = signingConfigs.getByName("release")
