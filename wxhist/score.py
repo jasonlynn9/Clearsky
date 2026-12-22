@@ -2,7 +2,7 @@
 import math, os, glob
 from collections import defaultdict
 from datetime import datetime, date, timedelta
-from . import config
+from . import config, biascorr
 from .common import load, save, path, iso, parse_iso, log, UTC, LOCAL, tz_of
 
 H = timedelta(hours=1)
@@ -327,6 +327,7 @@ def run(through=None):
     daily = load_daily()
     daily_st = {}
     cache, days_out = {}, defaultdict(dict)
+    bias_out = {}
     acc = defaultdict(Acc)                 # (window, st, src, L)
     rel = defaultdict(lambda: [[0, 0] for _ in range(11)])  # (window, st, src) -> bins of [n, wet]
     first_day = None
@@ -340,6 +341,12 @@ def run(through=None):
         d0 = parse_iso(min(asos)).astimezone(tz_of(sid_st)).date() + timedelta(days=1)
         first_day = min(first_day or d0, d0)
         srcs = {sid: Source(sid, sid_st, cache) for sid in config.SOURCES}
+        if "clearsky_bc" in srcs:
+            # The blend after the app's own correction, rebuilt day by day from errors known at the time.
+            bc = srcs["clearsky_bc"]
+            bc.series = biascorr.corrected_series(srcs["clearsky_blend"].series, asos, tz_of(sid_st), through)
+            bc.snow_ratio = 7.0
+            bias_out[sid_st] = biascorr.table(srcs["clearsky_blend"].series, asos, tz_of(sid_st), through)
         d = d0
         while d <= through:
             age = (through - d).days
@@ -474,6 +481,14 @@ def run(through=None):
         "buckets": {"tb": TB, "pb": PB, "gb": GB, "hs": ["Winter", "Spring", "Summer", "Fall"]},
     }
     save(path("scores", "summary.json"), summary)
+    stmeta = {s["id"]: s for s in config.STATIONS}
+    save(path("scores", "bias.json"), {
+        "generated": summary["generated"], "through": through.isoformat(),
+        "about": "Subtract from the 5-model blend: per lead day (0 = today), daily high and overnight low. "
+                 "Exponentially weighted recent error, 30-day half-life, shrunk toward zero.",
+        "half_life": biascorr.HALF_LIFE,
+        "stations": {k: dict(v, lat=stmeta[k]["lat"], lon=stmeta[k]["lon"], area=stmeta[k].get("area", stmeta[k]["name"]))
+                     for k, v in bias_out.items()}})
     months = defaultdict(dict)
     for dkey, v in days_out.items():
         months[dkey[:7]][dkey] = v

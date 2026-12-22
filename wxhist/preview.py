@@ -5,7 +5,7 @@ from .common import get, log, save, path
 
 LAT, LON = 42.6442, -82.8985
 MODELS = "ecmwf_ifs025,gfs_seamless,ncep_nbm_conus,gem_seamless,icon_seamless"
-HV = ("temperature_2m,temperature_925hPa,temperature_850hPa,precipitation,rain,showers,snowfall,precipitation_probability,"
+HV = ("direct_normal_irradiance,direct_radiation,diffuse_radiation,temperature_2m,temperature_925hPa,temperature_850hPa,precipitation,rain,showers,snowfall,precipitation_probability,"
       "weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m,relative_humidity_2m,dew_point_2m,"
       "pressure_msl,visibility,uv_index,cape,is_day")
 U = "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto"

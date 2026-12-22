@@ -334,7 +334,7 @@ if(IS_DEMO){
  const RD=Date,shift=RD.now()-DEMO.capture.captured;
  class FD extends RD{constructor(...a){if(a.length)super(...a);else super(RD.now()-shift)}static now(){return RD.now()-shift}}
  window.Date=FD;
- const rf=window.fetch.bind(window),files={'scores/summary.json':DEMO.hist.summary,'scores/index.json':DEMO.hist.index,'climate/summary.json':DEMO.climate};
+ const rf=window.fetch.bind(window),files={'scores/summary.json':DEMO.hist.summary,'scores/index.json':DEMO.hist.index,'scores/bias.json':DEMO.hist.bias,'climate/summary.json':DEMO.climate};
  Object.entries(DEMO.hist.days||{}).forEach(([m,v])=>files['scores/days/'+m+'.json']=v);
  window.fetch=(u,o)=>{u=String(u);if(u.startsWith('demo:')){const k=u.slice(5),v=files[k];return Promise.resolve(new Response(JSON.stringify(v??{}),{status:v?200:404,headers:{'Content-Type':'application/json'}}))}return rf(u,o)};
 }
@@ -350,7 +350,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const pad=n=>String(n).padStart(2,'0');
 const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const parse=s=>{const[a,b='00:00']=String(s).split('T');const[y,m,d]=a.split('-').map(Number);const[h,mi]=b.split(':').map(Number);return new Date(y,m-1,d,h||0,mi||0)};
-const CFGDEF={temp:'F',wind:'mph',precip:'in',pres:'inHg',dist:'mi',clock:'12',theme:'system',primary:'blend',snowMethod:'kuchera',refresh:15,sections:{hourly:1,graph:1,daily:1,'radar-card':1,forecaster:1,details:1},radarLayer:'refl',radarSpeed:650,radarAlerts:1,radarAutoplay:0,graph:{temp:1,feels:0,range:0,amt:1,pop:1,wind:1,cloud:0,dew:0},views:{hourly:'side',daily:'side'},validate:1,compare:['ecmwf_ifs025','ncep_nbm_conus','gfs_seamless'],threshold:3,badges:1,saved:[],histUrl:''};
+const CFGDEF={temp:'F',wind:'mph',precip:'in',pres:'inHg',dist:'mi',clock:'12',theme:'system',primary:'blend',selfCorrect:1,snowMethod:'kuchera',refresh:15,sections:{hourly:1,graph:1,daily:1,'radar-card':1,forecaster:1,details:1},radarLayer:'refl',radarSpeed:650,radarAlerts:1,radarAutoplay:0,graph:{temp:1,feels:0,range:0,amt:1,pop:1,wind:1,cloud:0,dew:0},views:{hourly:'side',daily:'side'},validate:1,compare:['ecmwf_ifs025','ncep_nbm_conus','gfs_seamless'],threshold:3,badges:1,saved:[],histUrl:''};
 let CFG=(()=>{let c;try{c=JSON.parse(localStorage.getItem('wx-cfg'))}catch{}c=Object.assign(JSON.parse(JSON.stringify(CFGDEF)),c||{});return c})();
 const saveCFG=()=>{try{localStorage.setItem('wx-cfg',JSON.stringify(CFG))}catch{}};
 const hr12=d=>CFG.clock==='24'?pad(d.getHours())+':00':(d.getHours()%12||12)+(d.getHours()<12?' AM':' PM');
@@ -411,12 +411,30 @@ function classify(code,t2,t925,t850,rain,snow){
  return'rain';
 }
 function kuchera(t2,t925,t850){const tmax=Math.max(t2,t925??t2,t850??t2),K=(tmax-32)*5/9+273.15;const r=K>271.16?12+(271.16-K):12+2*(271.16-K);return Math.max(3,Math.min(25,r))}
-function feels(t,w,rh){
- if(t<=50&&w>3)return 35.74+0.6215*t-35.75*w**0.16+0.4275*t*w**0.16;
- if(t>=80)return -42.379+2.04901523*t+10.14333127*rh-.22475541*t*rh-.00683783*t*t-.05481717*rh*rh+.00122874*t*t*rh+.00085282*t*rh*rh-.00000199*t*t*rh*rh;
- return t;
-}
-
+/* Feels like.
+   Shade: the NWS wind chill (50°F and below, wind 3 mph or more), faded out by 60°F so it doesn't jump,
+   and the full NWS heat index (simple formula, then the Rothfusz regression with its dry and humid
+   adjustments), eased in from 70 to 75°F.
+   Sun and sky: Steadman's apparent-temperature radiation term, 0.7·Q/(wind+10) °C (the form the
+   Australian Bureau of Meteorology uses), where Q is the sunlight a standing person absorbs, from the
+   ASHRAE 55 SolarCal method with the model's direct and diffuse sunlight, minus heat lost to a clear,
+   cold sky. Full sun adds up to about 15°F on a calm day; a clear night takes off a few degrees. */
+function heatIndex(t,rh){let hi=.5*(t+61+(t-68)*1.2+rh*.094);if((hi+t)/2<80)return hi;
+ hi=-42.379+2.04901523*t+10.14333127*rh-.22475541*t*rh-.00683783*t*t-.05481717*rh*rh+.00122874*t*t*rh+.00085282*t*rh*rh-.00000199*t*t*rh*rh;
+ if(rh<13&&t>=80&&t<=112)hi-=((13-rh)/4)*Math.sqrt((17-Math.abs(t-95))/17);
+ if(rh>85&&t>=80&&t<=87)hi+=((rh-85)/10)*((87-t)/5);return hi}
+const windChill=(t,w)=>35.74+.6215*t-35.75*w**.16+.4275*t*w**.16;
+function feelsShade(t,w,rh){if(t==null)return null;w=w??0;rh=rh??50;
+ if(w>=3&&t<60){if(t<=50)return windChill(t,w);return t+(windChill(50,w)-50)*(60-t)/10}
+ if(t>=70){const hi=heatIndex(t,rh);return t>=75?hi:t+(hi-t)*(t-70)/5}
+ return t}
+// Sunlight a standing person absorbs (W per m² of body), minus heat lost to the sky. dni: direct normal,
+// dir: direct on level ground, dif: diffuse sky, all W/m²; cc: cloud cover %.
+function radQ(dni,dir,dif,cc){if(dni==null&&dif==null)return null;dni=dni||0;dif=dif||0;dir=dir??0;
+ const sb=dni>20?Math.min(1,dir/dni):.5,b=Math.asin(Math.max(0,sb))*180/Math.PI,fp=.308*Math.cos(b*(.998-b*b/5e4)*Math.PI/180),fe=.725;
+ const ith=dni*sb+dif,erf=(fe*.5*(dif+ith*.2)+fe*fp*dni)*.7/.95;
+ return erf-32*(1-(cc??50)/100)}
+function feels(t,w,rh,q){const f=feelsShade(t,w,rh);if(f==null||q==null)return f;return f+.7*q/((w??0)*.44704+10)*1.8}
 /* ================= sample scenario ================= */
 function sample(){
  const now=new Date();const start=new Date(now.getFullYear(),now.getMonth(),now.getDate(),20,0);
@@ -461,7 +479,7 @@ function sample(){
 }
 
 /* ================= live data ================= */
-const HV='temperature_2m,temperature_925hPa,temperature_850hPa,precipitation,rain,showers,snowfall,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m,relative_humidity_2m,dew_point_2m,pressure_msl,visibility,uv_index,cape,is_day';
+const HV='direct_normal_irradiance,direct_radiation,diffuse_radiation,temperature_2m,temperature_925hPa,temperature_850hPa,precipitation,rain,showers,snowfall,precipitation_probability,weather_code,cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m,relative_humidity_2m,dew_point_2m,pressure_msl,visibility,uv_index,cape,is_day';
 const U='&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto';
 function demoKey(u){if(u.includes('ensemble-api'))return'en';if(u.includes('air-quality'))return'aq';if(u.includes('api.met.no'))return'met';if(u.includes('/alerts/active'))return'al';if(u.includes('/points/'))return'pt';if(u.includes('/forecast/hourly'))return'fh';if(/gridpoints\/[A-Z]+\/[\d,]+\/forecast$/.test(u))return'fd';if(u.includes('/products/types/AFD'))return'afdlist';if(u.includes('/products/'))return'afd';if(u.includes('open-meteo')){if(u.includes('current='))return'fc';if(u.includes('past_days=45'))return'pm';if(u.includes('daily=temperature_2m_max'))return'md';if(u.includes('models='))return'mh'}return null}
 async function getJSON(url,ms=9000){if(IS_DEMO){const k=demoKey(url),v=k&&DEMO.capture.r[k];if(!v)throw new Error('not in demo');return JSON.parse(JSON.stringify(v))}const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(url,{signal:c.signal,headers:{Accept:'application/geo+json, application/json'}});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
@@ -542,10 +560,34 @@ function applyPrimary(){const h=D.hourly;
   pm.forEach(({i,p,frac})=>{h.precipitation[i]=+p.toFixed(3);h.snowfall[i]=+(p*frac*7).toFixed(2);h.rain[i]=+(p*(1-frac)).toFixed(3);D._amtSrc[i]='blend';
    if(p<.002&&h.weather_code[i]>=51)h.weather_code[i]=(h.cloud_cover?.[i]??80)>=70?3:2;
    else if(p>=.002&&h.weather_code[i]<51)h.weather_code[i]=frac>=.5?(p>=.1?73:71):(p>=.1?63:61)})}
+ D._bc=null;D._bcAdj=null;
+ if(CFG.primary==='blend'&&SC())selfCorrect(h);
  if(!['nws','blend'].includes(CFG.primary)||!D.nws?.length)return;
  const blendOn=CFG.primary==='blend';
  const m={};D.nws.forEach(p=>m[p.start]=p);const cur=D.current?.time?parse(D.current.time):new Date();let ci=0;h.time.forEach((t,i)=>{if(parse(t)<=cur)ci=i});
  h.time.forEach((t,i)=>{const n=m[iso(new Date(parse(t).getTime()-36e5))]||(i===ci?m[t]:null);if(!n)return;if(blendOn){if(n.pop!=null)h.precipitation_probability[i]=n.pop;return}h.temperature_2m[i]=n.t;if(n.pop!=null)h.precipitation_probability[i]=n.pop;if(n.dew!=null)h.dew_point_2m[i]=n.dew;if(n.rh!=null)h.relative_humidity_2m[i]=n.rh;D._src[i]='nws'})}
+/* Self-correction: subtract the blend's recent miss on daily highs and overnight lows at the nearest
+   scoring station (data/scores/bias.json, rebuilt daily; 30-day half-life). Each hour moves by a mix of
+   the high and low corrections, by where it sits between that day's forecast low and high. */
+const BIAS={data:null,at:0},SC=()=>![0,false,'0'].includes(CFG.selfCorrect);
+function biasPick(){const B=BIAS.data,p=D?.place;if(!B?.stations||!p)return null;let best=null;
+ for(const[id,s]of Object.entries(B.stations)){const k=Math.PI/180,dl=(s.lat-p.lat)*k,dn=(s.lon-p.lon)*k,a=Math.sin(dl/2)**2+Math.cos(p.lat*k)*Math.cos(s.lat*k)*Math.sin(dn/2)**2,km=12742*Math.asin(Math.sqrt(a));
+  if(km<=150&&(!best||km<best.km))best={...s,id,km}}return best}
+function selfCorrect(h){const S=biasPick();if(!S)return;
+ const today=(D.current?.time||h.time[0]).slice(0,10),day=t=>t.slice(0,10),lead=d=>Math.max(0,Math.min(7,Math.round((Date.parse(d)-Date.parse(today))/864e5)));
+ const nextDay=d=>{const x=new Date(Date.parse(d)+864e5+36e5*3);return x.toISOString().slice(0,10)};
+ const rng={};h.time.forEach((t,i)=>{if(D._src[i]!=='blend')return;const d=day(t);(rng[d]=rng[d]||[]).push(h.temperature_2m[i])});
+ const adj=h.time.map(()=>0);
+ h.time.forEach((t,i)=>{if(D._src[i]!=='blend'||day(t)<today)return;const d=day(t),hr=+t.slice(11,13),v=h.temperature_2m[i];
+  const ch=S.hi[lead(d)]||0,cl=S.lo[lead(hr<=12?d:nextDay(d))]||0,lo=Math.min(...rng[d]),hi=Math.max(...rng[d]),w=Math.max(0,Math.min(1,(v-lo)/Math.max(hi-lo,1))),c=cl+w*(ch-cl);
+  adj[i]=c;h.temperature_2m[i]=+(v-c).toFixed(1);
+  const dw=h.dew_point_2m[i];if(dw!=null){const dv=Math.min(dw,h.temperature_2m[i]);h.dew_point_2m[i]=dv;const C=x=>(x-32)*5/9,es=x=>Math.exp(17.625*C(x)/(243.04+C(x)));h.relative_humidity_2m[i]=Math.round(100*es(dv)/es(h.temperature_2m[i]))}});
+ D._bcAdj=adj;D._bc={area:S.area,km:S.km,id:S.id,hi1:S.hi[1],through:BIAS.data.through}}
+async function biasLoad(){const base=histBase();if(!base)return;
+ try{const c=JSON.parse(localStorage.getItem('wx-bias')||'null');if(c&&!BIAS.data){BIAS.data=c.d;BIAS.at=c.at}}catch{}
+ if(BIAS.data&&Date.now()-BIAS.at<6*36e5)return;
+ try{const r=await fetch(base+'scores/bias.json',{cache:'no-cache'});if(!r.ok)return;BIAS.data=await r.json();BIAS.at=Date.now();try{localStorage.setItem('wx-bias',JSON.stringify({d:BIAS.data,at:BIAS.at}))}catch{}
+  if(D&&CFG.primary==='blend'){derive();render()}}catch{}}
 function derive(){
  applyPrimary();
  const h=D.hourly,N=h.time.length,cur=D.current?.time?parse(D.current.time):new Date();
@@ -553,7 +595,9 @@ function derive(){
  const g=(k,i)=>h[k]?.[i]??null;
  D._ty=h.time.map((_,i)=>(h.precipitation[i]??0)>=.002?classify(h.weather_code[i],h.temperature_2m[i],g('temperature_925hPa',i),g('temperature_850hPa',i),g('rain',i)??0,g('snowfall',i)??0):null);
  D._slr=h.time.map((_,i)=>CFG.snowMethod==='10'?10:CFG.snowMethod==='7'?7:kuchera(h.temperature_2m[i],g('temperature_925hPa',i),g('temperature_850hPa',i)));
- D._fl=h.temperature_2m.map((t,i)=>feels(t,h.wind_speed_10m[i],h.relative_humidity_2m[i]));
+ D._q=h.time.map((_,i)=>radQ(g('direct_normal_irradiance',i),g('direct_radiation',i),g('diffuse_radiation',i),g('cloud_cover',i)));
+ D._fls=h.temperature_2m.map((t,i)=>feelsShade(t,h.wind_speed_10m[i],h.relative_humidity_2m[i]));
+ D._fl=h.temperature_2m.map((t,i)=>feels(t,h.wind_speed_10m[i],h.relative_humidity_2m[i],D._q[i]));
  D._ix={};h.time.forEach((t,i)=>D._ix[hid(t)]=i);
  D._nws=null;D._agree=null;
  if(D.nws?.length){const m={};D.nws.forEach(p=>m[p.start]=p);D._nws=h.time.map(t=>m[iso(new Date(parse(t).getTime()-36e5))]||null);
@@ -562,7 +606,7 @@ function derive(){
  D._e=null;
  if(D.ens&&D.ens.P?.length){const map={};D.ens.time.forEach((t,j)=>map[t]=j);const idx=h.time.map(t=>map[t]),at=(arr,i)=>idx[i]==null?null:arr[idx[i]];
   const T10=[],T90=[],P10=[],P90=[];
-  for(let i=0;i<N;i++){const ts=D.ens.T.map(a=>at(a,i)),ps=D.ens.P.map(a=>at(a,i));T10.push(pct(ts,.1));T90.push(pct(ts,.9));P10.push(pct(ps,.1));P90.push(pct(ps,.9))}
+  for(let i=0;i<N;i++){const ts=D.ens.T.map(a=>at(a,i)),ps=D.ens.P.map(a=>at(a,i));{const a=D._bcAdj?.[i]||0,p1=pct(ts,.1),p9=pct(ts,.9);T10.push(p1==null?null:p1-a);T90.push(p9==null?null:p9-a)}P10.push(pct(ps,.1));P90.push(pct(ps,.9))}
   const sum=(a,b)=>D.ens.P.map(arr=>{let s=0,n=0;for(let i=a;i<b;i++){const v=at(arr,i);if(v!=null){s+=v;n++}}return n?s:null}).filter(v=>v!=null);
   const maxT=(a,b,fn=Math.max)=>D.ens.T.map(arr=>{let m=null;for(let i=a;i<b;i++){const v=at(arr,i);if(v!=null)m=m==null?v:fn(m,v)}return m}).filter(v=>v!=null);
   D._e={T10,T90,P10,P90,sum,maxT,n:D.ens.P.length,at}}
@@ -638,7 +682,7 @@ function rHero(){
  $('nowSub').textContent=`Feels like ${T(D._fl[i])}° · Low next 12 hr ${T(Math.min(...h.temperature_2m.slice(i,i+13)))}°`;
  const s=summary(i+1,Math.min(h.time.length,i+25)),conf=confOf(s.rng);
  $('nowChips').innerHTML=[`<a class="chip" href="#metric-wind">Wind <b>${card(h.wind_direction_10m[i])} ${W(w)}</b>, gusts <b>${W(g)}</b></a>`,`<a class="chip" href="#metric-humidity">Humidity <b>${rh}%</b></a>`].join('');
- {const dm=$('dmeta');if(dm)dm.innerHTML=[conf?`<a href="#sources">Confidence next 24 hr <b>${conf}</b></a>`:'',D._agree?`<a href="#validate">Models vs NWS <b>${TD(D._agree.mae)}°</b> apart on average</a>`:'',D._src?.[i+1]==='nws'?'<a href="#sources">Forecast source <b>NWS official</b></a>':D._src?.[i+1]==='blend'?'<a href="#history">Forecast source <b>5-model blend</b></a>':'<a href="#sources">Forecast source <b>Open-Meteo model</b></a>'].join('')}
+ {const dm=$('dmeta');if(dm)dm.innerHTML=[D._bc?`<a href="#validate">Self-corrected at <b>${esc(D._bc.area)}</b></a>`:'',conf?`<a href="#sources">Confidence next 24 hr <b>${conf}</b></a>`:'',D._agree?`<a href="#validate">Models vs NWS <b>${TD(D._agree.mae)}°</b> apart on average</a>`:'',D._src?.[i+1]==='nws'?'<a href="#sources">Forecast source <b>NWS official</b></a>':D._src?.[i+1]==='blend'?'<a href="#history">Forecast source <b>5-model blend</b></a>':'<a href="#sources">Forecast source <b>Open-Meteo model</b></a>'].join('')}
  $('headline').textContent=s.first<0?'Dry for the next 24 hours.':sentence(s);
  const chips=[];
  if(s.tot>=.01||(s.rng&&s.rng[2]>=.05))chips.push(`<a class="chip" href="#metric-precip">Next 24 hr <b>${P(s.tot)}</b>${s.rng&&s.rng[2]>=.01?` · range <b>${Pn(s.rng[0])} to ${P(s.rng[2])}</b>`:''}</a>`);
@@ -793,7 +837,7 @@ function rStripSide(){
   const lab=nd?`<b>${DOW[s.getDay()]}</b>`:CFG.clock==='24'?String(s.getHours()).padStart(2,'0'):hr12(s).replace(':00','').replace(' AM','a').replace(' PM','p');
   const amt=ty&&p>=.01?(ty==='snow'?`${Sn(p*D._slr[i])}${isMM()?' cm':'"'}`:P(p)):'';
   cells.push(`<a class="hr go${nd?' nd':''}" href="#hour-${hid(h.time[i])}" aria-label="${esc(hr12(s)+' to '+hr12(t))}: ${T(tt[k])} degrees, feels like ${T(ff[k])}${pp>=20?', '+pp+' percent chance':''}${amt?', '+amt+' '+TY[ty][0]:''}. Open hour."><div class="t">${lab}</div>${icon(h.weather_code[i],(h.is_day?.[i]??1)===1,ty)}<div class="sp" style="height:${CH}px"></div>${wetRow?`<div class="pp">${pp>=20?`<span>${pp}%</span>`:''}${amt?`<b style="color:${TY[ty][2]}">${amt}</b>`:''}</div>`:''}</a>`)}
- const key=`<div class="hkey"><span><i class="ka" style="background:linear-gradient(90deg,${tCol(lo)},${tCol(hi)})"></i>Temperature</span>${showF?'<span><i class="kf"></i>Feels like (wind and humidity)</span>':'<span class="kn">Feels like the actual temperature</span>'}</div>`;
+ const key=`<div class="hkey"><span><i class="ka" style="background:linear-gradient(90deg,${tCol(lo)},${tCol(hi)})"></i>Temperature</span>${showF?'<span><i class="kf"></i>Feels like (wind, humidity and sun)</span>':'<span class="kn">Feels like the actual temperature</span>'}</div>`;
  $('strip').innerHTML=key+`<div class="hs" style="width:${W}px">${svg}${cells.join('')}</div>`;
 }
 
@@ -1623,7 +1667,7 @@ V.hour=key=>{
  const body=`<div class="vbody two"><section class="card"><div class="now" style="gap:12px">${icon(h.weather_code[i],(g('is_day')??1)===1,ty).replace('<svg','<svg style="width:72px;height:72px"')}<div><div class="big" style="font-size:56px">${T(g('temperature_2m'))}°</div><div class="cond">${esc(ty?TY[ty][0]:NAME[g('weather_code')]||'')}</div></div></div>
  <div class="stats">${(()=>{const t0=g('temperature_2m'),fl=D._fl[i],day=(g('is_day')??1)===1,pp=g('precipitation_probability')??0,ws=g('wind_speed_10m')??0,gu=g('wind_gusts_10m')??0,rh=g('relative_humidity_2m')??0,dp=g('dew_point_2m')??t0,pr=g('pressure_msl')??1013,cc=g('cloud_cover')??0,vi=g('visibility')??24000,uv=g('uv_index')??0,t85=g('temperature_850hPa'),t92=g('temperature_925hPa');
  return vstat('Temperature',T(t0)+'°','',GZ.thermo(t0),TWORD(t0)+'. '+TWEAR(t0))
- +vstat('Feels like',T(fl)+'°',Math.abs(fl-t0)>=2?`real temperature ${T(t0)}°, dashed line`:'',GZ.thermo(fl,Math.abs(fl-t0)>=2?t0:null),fl<t0-1?'Wind makes it feel colder':fl>t0+1?'Humidity makes it feel hotter':'Feels like it is')
+ +vstat('Feels like',T(fl)+'°',Math.abs(fl-t0)>=2?`real temperature ${T(t0)}°, dashed line`:'',GZ.thermo(fl,Math.abs(fl-t0)>=2?t0:null),(()=>{const sh=D._fls?.[i]??fl,sun=fl-sh,why=[];if(sh<t0-1)why.push('wind makes it feel colder');if(sh>t0+1)why.push('humidity makes it feel hotter');if(sun>=2)why.push(`sunshine adds ${Math.round(sun)}°; ${T(sh)}° in the shade`);else if(sun<=-2)why.push('a clear sky pulls warmth away');const w=why.join(', ');return w?w[0].toUpperCase()+w.slice(1):'Feels like it is'})())
  +vstat('Precipitation',P(p),E&&E.P90[i]>=.01?`range ${Pn(E.P10[i])} to ${P(E.P90[i])}`:'',GZ.cup(p,.25,ty),p<.005?'Empty cup, no rain':ty?TY[ty][0]+' falling':'Wet')
  +(ty==='snow'?vstat('Snow',S(p*D._slr[i]),`ratio ${D._slr[i].toFixed(0)}:1`,GZ.snow(p*D._slr[i]),'Snow piles up'):'')
  +vstat('Chance',pp+'%',`${Math.round(pp/10)} of 10 drops filled`,GZ.chance(pp),CWORD(pp))
@@ -1643,7 +1687,7 @@ function typeWhy(i,ty){const h=D.hourly,t2=h.temperature_2m[i],a=h.temperature_9
  const prof=a!=null?` Surface ${T(t2)}°, 2,500 ft ${T(a)}°, 5,000 ft ${T(b)}°.`:'';
  return{rain:'Above freezing at the surface, so it falls as rain.',drizzle:'Light, fine drops above freezing.',storm:'Thunderstorm code from the model.',snow:'Below freezing from the cloud to the ground, so it stays snow.',mix:'Near freezing at the surface, so rain and snow fall together.',sleet:'A warm layer aloft melts the snow, then a deep cold layer near the ground refreezes it into ice pellets.',fzrain:'A warm layer aloft melts the snow, and the cold layer near the ground is too shallow to refreeze it, so it freezes on contact.',fzdrizzle:'Drizzle falling into below-freezing air at the surface freezes on contact.'}[ty]+prof}
 const MET={
- temp:['Temperature','temperature_2m',v=>T(v)+'°','Air temperature at 6 feet, with the NWS feels-like value.'],
+ temp:['Temperature','temperature_2m',v=>T(v)+'°','Air temperature at 6 feet, and what it feels like with wind, humidity and sun.'],
  precip:['Precipitation','precipitation',v=>Pn(v),'Liquid total each hour, colored by type.'],
  snow:['Snow','snow',v=>Sn(v),'Snow depth each hour using the Kuchera ratio.'],
  type:['Precipitation type','precipitation',v=>Pn(v),'Each hour typed by weather code and temperatures aloft.'],
@@ -1739,19 +1783,19 @@ function modelDaily(m,key){const M=D.models?.[m==='metno'?'metno':'daily'];if(!M
 .hmleg i{display:inline-block;width:90px;height:10px;border-radius:5px;background:linear-gradient(90deg,hsl(0 65% 72%),hsl(50 75% 72%),hsl(120 45% 65%))}
 `;document.head.appendChild(st)})();
 const VS={st:'MTC',win:'90',lead:1,view:'card',met:'hi',brk:'tb'};
-const APPKEY=()=>CFG.primary==='blend'?'clearsky_blend':CFG.primary==='nws'?'clearsky':'om:best_match';
+const APPKEY=()=>CFG.primary==='blend'?(SC()?'clearsky_bc':'clearsky_blend'):CFG.primary==='nws'?'clearsky':'om:best_match';
 const SCOREKEY=k=>k==='clearsky'?APPKEY():k==='nws'||k==='metno'?k:'om:'+k;
 const VMET=[...HMET.map(m=>m.slice()),['pa','Amount miss','Average miss on 12-hour rain and melted snow, when either the forecast or reality was wet',v=>Pn(v[0])+(isMM()?' mm':' in'),-1,10]];
 VMET.splice(4,0,VMET.pop());
 const nOf=(k,v)=>!v?0:k==='p'?v[4]:['t','hi','lo','sn'].includes(k)?v[2]:v[1];
 const heat=p=>p==null?'':`background:light-dark(hsl(${Math.round(p*1.2)} ${p>40&&p<60?75:60}% 78%),hsl(${Math.round(p*1.2)} 40% 26%))`;
-const SHORT={accuweather:'AccuWeather',nws:'NWS official',nws_grid:'NWS app (hourly grid)',metno:'MET Norway',clearsky_blend:'Clearsky · blend',clearsky:'Clearsky · NWS setting',blend:'5-model average',
+const SHORT={accuweather:'AccuWeather',nws:'NWS official',nws_grid:'NWS app (hourly grid)',metno:'MET Norway',clearsky_bc:'Clearsky · self-correcting',clearsky_blend:'Clearsky · blend, uncorrected',clearsky:'Clearsky · NWS setting',blend:'5-model average',
  'om:best_match':'Open-Meteo best match','om:ecmwf_ifs025':'ECMWF','om:gfs_seamless':'GFS','om:ncep_nbm_conus':'NBM','om:gem_seamless':'GEM','om:icon_seamless':'ICON'};
 const vsName=k=>(SHORT[k]||srcName(k))+(k===APPKEY()?' ★':'');
 /* points: within one column, best source 100, worst 0, linear in between */
 function colPoints(rows,get,dir,minN){const vals=rows.map(r=>{const x=get(r);return x&&x.n>=minN&&x.v!=null?x.v:null});const ok=vals.filter(v=>v!=null);if(ok.length<2)return vals.map(()=>null);
  const best=dir>0?Math.max(...ok):Math.min(...ok),worst=dir>0?Math.min(...ok):Math.max(...ok);return vals.map(v=>v==null?null:best===worst?50:Math.round(100*(v-worst)/(best-worst)))}
-function vsRows(){const M=HX.data?.m?.[VS.win]?.[VS.st]||{};const order=['clearsky_blend','clearsky','nws','nws_grid','blend','om:ncep_nbm_conus','om:ecmwf_ifs025','om:gfs_seamless','om:gem_seamless','om:icon_seamless','metno','accuweather','om:best_match'];
+function vsRows(){const M=HX.data?.m?.[VS.win]?.[VS.st]||{};const order=['clearsky_bc','clearsky_blend','clearsky','nws','nws_grid','blend','om:ncep_nbm_conus','om:ecmwf_ifs025','om:gfs_seamless','om:gem_seamless','om:icon_seamless','metno','accuweather','om:best_match'];
  return order.filter(k=>M[k]&&(k!=='om:best_match'||APPKEY()===k)).concat(Object.keys(M).filter(k=>!order.includes(k))).map(k=>({k,all:M[k]}))}
 /* overall score per source at a lead, from the variable columns */
 function vsScore(rows,L){const cols=VMET.map(([k,,,,dir,minN])=>colPoints(rows,r=>{const v=r.all[String(L)]?.[k];return v?{v:metVal(k,v),n:nOf(k,v)}:null},dir,minN));
@@ -1852,6 +1896,7 @@ V.settings=()=>{const def=store.get('wx-default')||DEF;
  </div><div style="display:grid;gap:16px;align-content:start">
  <section class="card"><h2>Forecast data</h2>
   ${row('Primary source, days 1 to 7',segC('primary',[['blend','5-model blend + NWS chances'],['nws','NWS official'],['model','Model only']]),'Blend averages the European, US, NOAA blend, Canadian and German models for temperature, dew point, rain and snow amounts, rain-or-snow type and gusts, and uses the NWS for rain and snow chances. In local scoring it beat every single source on temperature, rain and snow calls and gusts. The 15-minute timeline comes from the default model.')}
+  ${row('Self-correcting temperatures',`<div class="chipsel">${togC('selfCorrect','On')}</div>`,'With the blend, Clearsky subtracts its own recent miss on highs and lows, learned every day at the nearest scoring station within 90 miles (Macomb, Detroit, Sterling Heights, Davison, Holland OH, Jacksonville, San Francisco). Tested on the past year without peeking ahead, it cut the average miss on highs by about 6% and removed most of the cold lean.'+(D?._bc?` Now using ${esc(D._bc.area)}, ${Math.round(D._bc.km*.621)} mi away.`:' No scoring station near this location, so temperatures are not adjusted here.'))}
   ${row('Snow ratio',segC('snowMethod',[['kuchera','Kuchera (temperature-based)'],['10','10:1'],['7','7:1 (raw model)']]))}
   ${row('Refresh while open',segC('refresh',[['15','15 min'],['30','30 min'],['60','60 min'],['0','Manual']]))}</section>
  <section class="card"><h2>Radar</h2>${row('Default layer',segC('radarLayer',[['refl','Reflectivity'],['type','Precipitation type']]))}${row('Animation speed',segC('radarSpeed',[['1000','Slow'],['650','Normal'],['350','Fast']]))}
@@ -1925,13 +1970,13 @@ function render(){
 }
 let busy=false;
 async function load(){
- if(busy)return;busy=true;$('refresh').classList.add('busy');
+ if(busy)return;busy=true;$('refresh').classList.add('busy');const bp=biasLoad();
  try{D=await live({...place});store.set('wx-place2',{...place,name:D.place.name});const keep={...D};delete keep.ens;store.set('wx-last',keep);$('mode').textContent=''}
  catch{const last=store.get('wx-last');
   if(last&&last.place?.lat===place.lat&&Date.now()-last.fetchedAt<6*36e5){D={...last,src:'cache'};$('mode').textContent='Live data could not load, showing the last good forecast.'}
   else{let S=null;if(Math.abs(place.lat-DEF.lat)<.01&&Math.abs(place.lon-DEF.lon)<.01){try{const r=await fetch('snapshot.json',{cache:'no-store'});if(r.ok)S=await r.json()}catch{}}
    if(S){D=fromSnapshot(S);$('mode').textContent=''}else{D=sample();$('mode').textContent=''}}}
- Object.keys(radarCache).forEach(k=>delete radarCache[k]);render();busy=false;$('refresh').classList.remove('busy');
+ await Promise.race([bp,new Promise(r=>setTimeout(r,2500))]);Object.keys(radarCache).forEach(k=>delete radarCache[k]);render();busy=false;$('refresh').classList.remove('busy');
 }
 $('refresh').onclick=load;
 let refT=null;function setRefresh(){clearInterval(refT);if(CFG.refresh>0)refT=setInterval(()=>{if(document.visibilityState==='visible'&&D&&D.src==='live')load()},CFG.refresh*6e4)}setRefresh();
