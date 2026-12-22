@@ -81,7 +81,9 @@ nav.jump a:hover,nav.jump a[aria-current=page]{opacity:1;border-color:#fff}
 #mode:empty{display:none}
 </style>
 
-<script>function setSky(code,day){const c=+code,k=c>=95?'storm':(c>=71&&c<=77)||c===85||c===86?'snow':(c>=51&&c<=67)||(c>=80&&c<=82)?'rain':c===45||c===48?'fog':c>=3?(day?'cloudy-day':'cloudy-night'):(day?'clear-day':'clear-night');
+<script>
+const CHANNEL='stable';
+function setSky(code,day){const c=+code,k=c>=95?'storm':(c>=71&&c<=77)||c===85||c===86?'snow':(c>=51&&c<=67)||(c>=80&&c<=82)?'rain':c===45||c===48?'fog':c>=3?(day?'cloudy-day':'cloudy-night'):(day?'clear-day':'clear-night');
  document.documentElement.dataset.sky=k;const m=document.querySelector('meta[name=theme-color]');const col=getComputedStyle(document.documentElement).getPropertyValue('--skyA').trim()||'#1557b8';if(m)m.content=col;
  try{window.ClearskyNative&&ClearskyNative.setBarColor(col)}catch(e){}}
 </script>
@@ -600,6 +602,13 @@ async function biasLoad(){const base=histBase();if(!base)return;
  if(BIAS.data&&Date.now()-BIAS.at<6*36e5)return;
  try{const r=await fetch(base+'scores/bias.json',{cache:'no-cache'});if(!r.ok)return;BIAS.data=await r.json();BIAS.at=Date.now();try{localStorage.setItem('wx-bias',JSON.stringify({d:BIAS.data,at:BIAS.at}))}catch{}
   if(D&&CFG.primary==='blend'){derive();render()}}catch{}}
+/* Update channel: stable (main branch) or beta (beta branch, published at /beta/). */
+function switchChannel(ch){if(ch===CHANNEL)return;
+ if(window.ClearskyNative?.setChannel){ClearskyNative.setChannel(ch);$('mode').textContent=ch==='beta'?'Switching to beta…':'Switching to stable…';return}
+ if(/github\.io$/.test(location.hostname)){const root=location.pathname.replace(/beta\/.*$/,'').replace(/[^/]*$/,'');location.href=root+(ch==='beta'?'beta/':'');return}
+ alert('Channels work in the installed app and on the Clearsky website.')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-channel]');if(b)switchChannel(b.dataset.channel)});
+if(CHANNEL==='beta')addEventListener('DOMContentLoaded',()=>{const n=document.getElementById('locName');if(n&&!document.getElementById('betaTag'))n.insertAdjacentHTML('afterend','<span id="betaTag" style="margin-left:6px;font:700 11px/1 Inter,sans-serif;letter-spacing:.06em;padding:4px 7px;border-radius:99px;background:#f59f00;color:#1a1a1a;vertical-align:middle">BETA</span>')});
 function derive(){
  applyPrimary();
  const h=D.hourly,N=h.time.length,cur=D.current?.time?parse(D.current.time):new Date();
@@ -1174,7 +1183,8 @@ const HMET=[
  ['g','Gust miss','Average miss on the day\'s peak gust',(v)=>windV(v[0])+' '+windU(),-1,5]];
 const metVal=(k,v)=>k==='p'?v[2]:k==='b'?1-v[0]:v[0];
 const HIST_DEFAULT='https://jasonlynn9.github.io/Clearsky/data/';
-function histBase(){if(IS_DEMO)return'demo:';if(CFG.histUrl)return CFG.histUrl.replace(/\/?$/,'/');if(/github\.io$/.test(location.hostname))return new URL('data/',location.href).href;return HIST_DEFAULT}
+const SITE_UP=()=>/\/beta\//.test(location.pathname)?'../':'';
+function histBase(){if(IS_DEMO)return'demo:';if(CFG.histUrl)return CFG.histUrl.replace(/\/?$/,'/');if(/github\.io$/.test(location.hostname))return new URL(SITE_UP()+'data/',location.href).href;return HIST_DEFAULT}
 async function histLoad(force){
  if(HX.data&&!force)return;const base=histBase();
  if(!base){HX.err='setup';return}
@@ -1760,6 +1770,7 @@ V.settings=()=>{const def=store.get('wx-default')||DEF;
  </div><div style="display:grid;gap:16px;align-content:start">
  <section class="card"><h2>Forecast data</h2>
   ${row('Primary source, days 1 to 7',segC('primary',[['blend','5-model blend + NWS chances'],['nws','NWS official'],['model','Model only']]),'Blend averages the European, US, NOAA blend, Canadian and German models for temperature, dew point, rain and snow amounts, rain-or-snow type and gusts, and uses the NWS for rain and snow chances. In local scoring it beat every single source on temperature, rain and snow calls and gusts. The 15-minute timeline comes from the default model.')}
+  ${row('Update channel',`<div class="chipsel">${[['stable','Stable'],['beta','Beta']].map(([v,l])=>`<button data-channel="${v}" aria-pressed="${CHANNEL===v}">${l}</button>`).join('')}</div>`,'Beta gets new changes first, for testing before they go to everyone. Switching reloads the app.')}
   ${row('Self-correcting temperatures',`<div class="chipsel">${togC('selfCorrect','On')}</div>`,'With the blend, Clearsky subtracts its own recent miss on highs and lows, learned every day at the nearest scoring station within 90 miles (Macomb, Detroit, Sterling Heights, Davison, Holland OH, Jacksonville, San Francisco). Tested on the past year without peeking ahead, it cut the average miss on highs by about 6% and removed most of the cold lean.'+(D?._bc?` Now using ${esc(D._bc.area)}, ${Math.round(D._bc.km*.621)} mi away.`:' No scoring station near this location, so temperatures are not adjusted here.'))}
   ${row('Snow ratio',segC('snowMethod',[['kuchera','Kuchera (temperature-based)'],['10','10:1'],['7','7:1 (raw model)']]))}
   ${row('Refresh while open',segC('refresh',[['15','15 min'],['30','30 min'],['60','60 min'],['0','Manual']]))}</section>
@@ -1838,7 +1849,7 @@ async function load(){
  try{D=await live({...place});store.set('wx-place2',{...place,name:D.place.name});const keep={...D};delete keep.ens;store.set('wx-last',keep);$('mode').textContent=''}
  catch{const last=store.get('wx-last');
   if(last&&last.place?.lat===place.lat&&Date.now()-last.fetchedAt<6*36e5){D={...last,src:'cache'};$('mode').textContent='Live data could not load, showing the last good forecast.'}
-  else{let S=null;if(Math.abs(place.lat-DEF.lat)<.01&&Math.abs(place.lon-DEF.lon)<.01){try{const r=await fetch('snapshot.json',{cache:'no-store'});if(r.ok)S=await r.json()}catch{}}
+  else{let S=null;if(Math.abs(place.lat-DEF.lat)<.01&&Math.abs(place.lon-DEF.lon)<.01){try{const r=await fetch((typeof SITE_UP==='function'?SITE_UP():'')+'snapshot.json',{cache:'no-store'});if(r.ok)S=await r.json()}catch{}}
    if(S){D=fromSnapshot(S);$('mode').textContent=''}else{D=sample();$('mode').textContent=''}}}
  await Promise.race([bp,new Promise(r=>setTimeout(r,800))]);Object.keys(radarCache).forEach(k=>delete radarCache[k]);render();busy=false;if(D.src==='live')afdLoad(D);$('refresh').classList.remove('busy');
 }

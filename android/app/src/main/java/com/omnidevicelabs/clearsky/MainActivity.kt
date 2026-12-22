@@ -44,7 +44,7 @@ class MainActivity : Activity() {
         const val HOST = "appassets.androidplatform.net"
         const val START = "https://$HOST/index.html"
         const val REQ_LOCATION = 7
-        const val REMOTE = "https://jasonlynn9.github.io/Clearsky/index.html"
+        const val SITE = "https://jasonlynn9.github.io/Clearsky/"
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -135,27 +135,33 @@ class MainActivity : Activity() {
      *  up to 4 seconds for a download, then uses the copy bundled in the APK. A saved copy older than
      *  the installed APK is ignored, so a reinstall from Android Studio always wins.
      *  A download is kept only if it looks like a whole Clearsky page. */
+    /** "stable" (main branch, the site root) or "beta" (beta branch, /beta/). Chosen in the app's Settings. */
+    private fun channel(): String = getSharedPreferences("clearsky", MODE_PRIVATE).getString("channel", "stable") ?: "stable"
+    private fun remoteUrl(ch: String) = if (ch == "beta") SITE + "beta/index.html" else SITE + "index.html"
+    private fun savedFile(ch: String) = java.io.File(filesDir, if (ch == "beta") "remote-index-beta.html" else "remote-index.html")
+
     private fun latestPage(): java.io.InputStream {
-        val saved = java.io.File(filesDir, "remote-index.html")
+        val ch = channel()
+        val saved = savedFile(ch)
         val installed = try { packageManager.getPackageInfo(packageName, 0).lastUpdateTime } catch (_: Exception) { 0L }
         val usable = saved.length() > 100_000 && saved.lastModified() > installed
         if (usable) {
-            Thread { download(saved) }.start()
+            Thread { download(saved, ch) }.start()
             return saved.inputStream()
         }
-        download(saved)?.let { return it.inputStream() }
+        download(saved, ch)?.let { return it.inputStream() }
         return assets.open("index.html")
     }
 
-    private fun download(saved: java.io.File): ByteArray? = try {
-        val c = java.net.URL(REMOTE).openConnection() as java.net.HttpURLConnection
+    private fun download(saved: java.io.File, ch: String): ByteArray? = try {
+        val c = java.net.URL(remoteUrl(ch)).openConnection() as java.net.HttpURLConnection
         c.connectTimeout = 4000; c.readTimeout = 8000; c.useCaches = false
         c.setRequestProperty("Cache-Control", "no-cache")
         if (c.responseCode != 200) null else {
             val bytes = c.inputStream.use { it.readBytes() }
             val text = String(bytes, Charsets.UTF_8)
             if (bytes.size > 100_000 && text.contains("Clearsky") && text.trimEnd().endsWith("</html>")) {
-                val tmp = java.io.File(filesDir, "remote-index.tmp")
+                val tmp = java.io.File(filesDir, "remote-index-$ch.tmp")
                 tmp.writeBytes(bytes); tmp.renameTo(saved)
                 bytes
             } else null
@@ -171,6 +177,16 @@ class MainActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface fun speak(text: String) { tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "say") }
         @JavascriptInterface fun canSpeak(): Boolean = tts != null
+        @JavascriptInterface fun getChannel(): String = channel()
+        /** Switch update channel: fetch that channel's page now (so the switch is immediate), then reload. */
+        @JavascriptInterface fun setChannel(ch: String) {
+            val c = if (ch == "beta") "beta" else "stable"
+            getSharedPreferences("clearsky", MODE_PRIVATE).edit().putString("channel", c).apply()
+            Thread {
+                download(savedFile(c), c)
+                runOnUiThread { web.loadUrl(START) }
+            }.start()
+        }
         @JavascriptInterface fun setBarColor(hex: String) {
             runOnUiThread { try { findViewById<FrameLayout>(android.R.id.content).getChildAt(0)?.setBackgroundColor(Color.parseColor(hex)) } catch (_: Exception) {} }
         }
