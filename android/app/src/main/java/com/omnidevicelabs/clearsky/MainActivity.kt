@@ -24,7 +24,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * Clearsky is the same web app as the PWA, bundled inside the APK.
+ * Clearsky is the same web app as the PWA. When online it loads the latest page from the
+ * GitHub Pages site (so pushed updates arrive without reinstalling); offline it uses the last
+ * downloaded copy, or the copy bundled inside the APK.
  * Files in app/src/main/assets are served from a private https address so that
  * the page behaves like a normal website (storage, fetch to Open-Meteo and the NWS).
  * Weather data is fetched directly from the phone. No server, no tunnel.
@@ -42,6 +44,7 @@ class MainActivity : Activity() {
         const val HOST = "appassets.androidplatform.net"
         const val START = "https://$HOST/index.html"
         const val REQ_LOCATION = 7
+        const val REMOTE = "https://jasonlynn9.github.io/Clearsky/index.html"
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -87,6 +90,7 @@ class MainActivity : Activity() {
                 val u = req.url
                 if (u.host != HOST) return null
                 val path = (u.path ?: "/index.html").trimStart('/').ifEmpty { "index.html" }
+                if (path == "index.html") return WebResourceResponse("text/html", "utf-8", latestPage())
                 return try {
                     val mime = when {
                         path.endsWith(".html") -> "text/html"
@@ -124,6 +128,28 @@ class MainActivity : Activity() {
         }
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(START)
+    }
+
+    /** Newest app page: GitHub Pages if reachable (saved for offline use), else the saved copy, else the bundled one.
+     *  A download is used only if it looks like a whole Clearsky page, so a bad or partial response can't break the app. */
+    private fun latestPage(): java.io.InputStream {
+        val saved = java.io.File(filesDir, "remote-index.html")
+        try {
+            val c = java.net.URL(REMOTE).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 4000; c.readTimeout = 8000; c.useCaches = false
+            c.setRequestProperty("Cache-Control", "no-cache")
+            if (c.responseCode == 200) {
+                val bytes = c.inputStream.use { it.readBytes() }
+                val text = String(bytes, Charsets.UTF_8)
+                if (bytes.size > 100_000 && text.contains("Clearsky") && text.trimEnd().endsWith("</html>")) {
+                    val tmp = java.io.File(filesDir, "remote-index.tmp")
+                    tmp.writeBytes(bytes); tmp.renameTo(saved)
+                    return bytes.inputStream()
+                }
+            }
+        } catch (_: Exception) { }
+        if (saved.length() > 100_000) return saved.inputStream()
+        return assets.open("index.html")
     }
 
     private fun pushInsets() {
