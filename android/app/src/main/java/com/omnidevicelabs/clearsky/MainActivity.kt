@@ -135,6 +135,11 @@ class MainActivity : Activity() {
      *  downloaded for this channel, or the copy bundled in the APK. So a fresh Run from Android
      *  Studio shows exactly what was installed until the site has something newer. A newer site
      *  copy is fetched in the background for next launch. */
+    /** "stable" (main branch, the site root) or "beta" (beta branch, /beta/). Chosen in the app's Settings. */
+    private fun channel(): String = getSharedPreferences("clearsky", MODE_PRIVATE).getString("channel", "stable") ?: "stable"
+    private fun remoteUrl(ch: String) = if (ch == "beta") SITE + "beta/index.html" else SITE + "index.html"
+    private fun savedFile(ch: String) = java.io.File(filesDir, if (ch == "beta") "remote-index-beta.html" else "remote-index.html")
+
     private fun buildOf(b: ByteArray): Long =
         Regex("clearsky-build:(\\d+)").find(String(b, 0, minOf(b.size, 4000), Charsets.UTF_8))?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
