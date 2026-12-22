@@ -477,16 +477,34 @@ const HV='direct_normal_irradiance,direct_radiation,diffuse_radiation,temperatur
 const U='&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto';
 function demoKey(u){if(u.includes('ensemble-api'))return'en';if(u.includes('air-quality'))return'aq';if(u.includes('api.met.no'))return'met';if(u.includes('/alerts/active'))return'al';if(u.includes('/points/'))return'pt';if(u.includes('/forecast/hourly'))return'fh';if(/gridpoints\/[A-Z]+\/[\d,]+\/forecast$/.test(u))return'fd';if(u.includes('/products/types/AFD'))return'afdlist';if(u.includes('/products/'))return'afd';if(u.includes('open-meteo')){if(u.includes('current='))return'fc';if(u.includes('past_days=45'))return'pm';if(u.includes('daily=temperature_2m_max'))return'md';if(u.includes('models='))return'mh'}return null}
 async function getJSON(url,ms=9000){if(IS_DEMO){const k=demoKey(url),v=k&&DEMO.capture.r[k];if(!v)throw new Error('not in demo');return JSON.parse(JSON.stringify(v))}const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(url,{signal:c.signal,headers:{Accept:'application/geo+json, application/json'}});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
+// Every request starts at once (only the NWS forecast needs the grid point first, and that point is
+// remembered per location). The ensemble and the forecaster discussion are large or slow, so the screen
+// does not wait for them: they are added when they arrive.
+function attachEns(D,v){const eh=v?.hourly;if(!eh)return;const P=[],Tm=[];
+ for(const k in eh){if(k==='time')continue;if(/^precipitation(_member\d+)?(_|$)/.test(k)&&!/probability/.test(k))P.push(eh[k]);else if(/^temperature_2m(_member\d+)?(_|$)/.test(k))Tm.push(eh[k])}
+ if(P.length)D.ens={time:eh.time,P,T:Tm}}
+async function afdLoad(D){const cwa=D?._cwa;if(!cwa||D.afd)return;
+ try{const list=await getJSON(`https://api.weather.gov/products/types/AFD/locations/${cwa}`);const id=list['@graph']?.[0]?.['@id'];if(!id)return;const pr=await getJSON(id);D.afd=parseAFD(pr.productText||'',cwa,pr.issuanceTime);
+  if(globalThis.__wx?.()===D){try{rAFD()}catch{}const keep={...D};delete keep.ens;store.set('wx-last',keep)}}catch{}}
 async function live(place){
  if(IS_DEMO&&(Math.abs(place.lat-DEMO.capture.place.lat)>.05||Math.abs(place.lon-DEMO.capture.place.lon)>.05))throw new Error('demo has data for Macomb 48044 only');
- const{lat,lon}=place,ll=`latitude=${lat}&longitude=${lon}`;
- const fc=await getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&current=temperature_2m&hourly=${HV}&minutely_15=precipitation&daily=sunrise,sunset&forecast_days=16&past_days=1${U}`);
- const [en,aq,pt,al]=await Promise.allSettled([
-  getJSON(`https://ensemble-api.open-meteo.com/v1/ensemble?${ll}&hourly=precipitation,temperature_2m&models=gfs_seamless,ecmwf_ifs025&forecast_days=16&past_days=1${U}`,15000),
+ const{lat,lon}=place,ll=`latitude=${lat}&longitude=${lon}`,pl=`${(+lat).toFixed(4)},${(+lon).toFixed(4)}`;
+ const ptKey='wx-pt:'+pl,ptSaved=store.get(ptKey);
+ const ptP=ptSaved?Promise.resolve({properties:ptSaved}):getJSON(`https://api.weather.gov/points/${pl}`).then(v=>{const q=v.properties||{};store.set(ptKey,{forecast:q.forecast,forecastHourly:q.forecastHourly,cwa:q.cwa,relativeLocation:q.relativeLocation});return v});
+ const fcP=getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&current=temperature_2m&hourly=${HV}&minutely_15=precipitation&daily=sunrise,sunset&forecast_days=16&past_days=1${U}`);
+ const enP=getJSON(`https://ensemble-api.open-meteo.com/v1/ensemble?${ll}&hourly=precipitation,temperature_2m&models=gfs_seamless,ecmwf_ifs025&forecast_days=16&past_days=1${U}`,15000);
+ const rest=[
   getJSON(`https://air-quality-api.open-meteo.com/v1/air-quality?${ll}&current=us_aqi,pm2_5&timezone=auto`),
-  getJSON(`https://api.weather.gov/points/${(+lat).toFixed(4)},${(+lon).toFixed(4)}`),
-  getJSON(`https://api.weather.gov/alerts/active?point=${(+lat).toFixed(4)},${(+lon).toFixed(4)}`)]);
- const [mdR,mhR,metR]=await Promise.allSettled([getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max,precipitation_probability_max&models=${MODELS}&forecast_days=8${U}`),getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&hourly=temperature_2m,precipitation,wind_gusts_10m,relative_humidity_2m,dew_point_2m,pressure_msl,cloud_cover,snowfall&models=${MODELS}&forecast_days=8${U}`),getJSON(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${(+lat).toFixed(4)}&lon=${(+lon).toFixed(4)}`)]);
+  ptP,
+  getJSON(`https://api.weather.gov/alerts/active?point=${pl}`),
+  getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max,precipitation_probability_max&models=${MODELS}&forecast_days=8${U}`),
+  getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&hourly=temperature_2m,precipitation,wind_gusts_10m,relative_humidity_2m,dew_point_2m,pressure_msl,cloud_cover,snowfall&models=${MODELS}&forecast_days=8${U}`),
+  getJSON(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${(+lat).toFixed(4)}&lon=${(+lon).toFixed(4)}`),
+  ptP.then(v=>v.properties?.forecast?getJSON(v.properties.forecast):null),
+  ptP.then(v=>v.properties?.forecastHourly?getJSON(v.properties.forecastHourly):null)];
+ const fc=await fcP;
+ const [aq,pt,al,mdR,mhR,metR,fdR,fhR]=await Promise.allSettled(rest);
+ const enR=await Promise.race([enP.then(v=>({status:'fulfilled',value:v}),e=>({status:'rejected'})),new Promise(r=>setTimeout(()=>r(null),1200))]);
  const h=fc.hourly;h.visibility=(h.visibility||[]).map(v=>fc.hourly_units?.visibility==='ft'?v*.3048:v);
  const D={src:'live',place,current:{time:fc.current?.time},hourly:h,fetchedAt:Date.now()};
  if(fc.minutely_15){const now=parse(fc.current.time);const ix=fc.minutely_15.time.findIndex(t=>parse(t)>now);if(ix>=0)D.minutely_15={time:fc.minutely_15.time.slice(ix,ix+8),precipitation:fc.minutely_15.precipitation.slice(ix,ix+8).map(v=>v??0)}}
@@ -495,16 +513,16 @@ async function live(place){
  if(mdR.status==='fulfilled'){const dd=mdR.value.daily;D.models.daily.days=dd.time;MODELS.split(',').forEach(m=>D.models.daily[m]=['temperature_2m_max','temperature_2m_min','precipitation_sum','snowfall_sum','wind_gusts_10m_max','precipitation_probability_max'].map(v=>dd[v+'_'+m]||dd.time.map(()=>null)))}
  if(mhR.status==='fulfilled'){const hh=mhR.value.hourly,nowMs=Date.now();let k=hh.time.findIndex(t=>parse(t).getTime()>nowMs);if(k<0)k=1;D.models.nowT=hh.time[k];MODELS.split(',').forEach(m=>D.models.now[m]=['temperature_2m','precipitation','wind_gusts_10m','relative_humidity_2m','dew_point_2m','pressure_msl','cloud_cover'].map(v=>hh[v+'_'+m]?.[k]??null));D.models.hourly={T:hh.time,t:{},d:{},p:{},g:{},s:{}};MODELS.split(',').forEach(m=>{const H=D.models.hourly;H.t[m]=hh['temperature_2m_'+m];H.d[m]=hh['dew_point_2m_'+m];H.p[m]=hh['precipitation_'+m];H.g[m]=hh['wind_gusts_10m_'+m];H.s[m]=hh['snowfall_'+m]})}
  if(metR.status==='fulfilled'){try{const mt=metnoToModel(metR.value);D.models.metno={days:mt.days,d:mt.d};D.models.now.metno=mt.now}catch{}}
- if(en.status==='fulfilled'){const eh=en.value.hourly,P=[],Tm=[];
-  for(const k in eh){if(k==='time')continue;if(/^precipitation(_member\d+)?(_|$)/.test(k)&&!/probability/.test(k))P.push(eh[k]);else if(/^temperature_2m(_member\d+)?(_|$)/.test(k))Tm.push(eh[k])}
-  if(P.length)D.ens={time:eh.time,P,T:Tm}}
+ if(enR?.status==='fulfilled')attachEns(D,enR.value);
+ else if(!enR)enP.then(v=>{attachEns(D,v);if(globalThis.__wx?.()===D)render()}).catch(()=>{});
  if(aq.status==='fulfilled')D.aqi=aq.value.current?.us_aqi;
  if(al.status==='fulfilled')D.alerts=(al.value.features||[]).map(f=>({...f.properties,geometry:f.geometry})).map(p=>({event:p.event,severity:p.severity,headline:p.ends||p.expires?'Until '+new Date(p.ends||p.expires).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'}):'',desc:(p.headline?p.headline+'\n\n':'')+(p.description||'')+(p.instruction?'\n\n'+p.instruction:''),src:p.senderName||'NWS',geometry:p.geometry,areas:p.areaDesc}));
  if(pt.status==='fulfilled'){const pp=pt.value.properties,cwa=pp?.cwa,rl=pp?.relativeLocation?.properties;
   if(rl&&!place.named)place.name=`${rl.city}, ${rl.state}`;
-  if(pp?.forecast){try{const fd=await getJSON(pp.forecast);D.nwsDaily=(fd.properties?.periods||[]).map(x=>[x.name,iso(new Date(x.startTime)).slice(0,13),x.isDaytime?1:0,x.temperature,x.probabilityOfPrecipitation?.value??0,x.shortForecast,(x.detailedForecast.match(/[^.]*(accumulation|inch)[^.]*\./gi)||[]).join(' ').trim()])}catch{}}
-  if(pp?.forecastHourly){try{const fh=await getJSON(pp.forecastHourly);D.nws=(fh.properties?.periods||[]).map(p=>({start:iso(new Date(p.startTime)),t:p.temperature,pop:p.probabilityOfPrecipitation?.value??null,dew:p.dewpoint?.value!=null?Math.round(p.dewpoint.value*9/5+32):null,rh:p.relativeHumidity?.value??null,short:p.shortForecast,wind:parseInt(p.windSpeed)}));D.nwsUpdated=fh.properties?.updateTime||fh.properties?.generatedAt}catch{}}
-  if(cwa){try{const list=await getJSON(`https://api.weather.gov/products/types/AFD/locations/${cwa}`);const id=list['@graph']?.[0]?.['@id'];if(id){const pr=await getJSON(id);D.afd=parseAFD(pr.productText||'',cwa,pr.issuanceTime)}}catch{}}}
+  D._cwa=cwa;
+  if(fdR.status==='fulfilled'&&fdR.value){const fd=fdR.value;D.nwsDaily=(fd.properties?.periods||[]).map(x=>[x.name,iso(new Date(x.startTime)).slice(0,13),x.isDaytime?1:0,x.temperature,x.probabilityOfPrecipitation?.value??0,x.shortForecast,(x.detailedForecast.match(/[^.]*(accumulation|inch)[^.]*\./gi)||[]).join(' ').trim()])}
+  if(fhR.status==='fulfilled'&&fhR.value){const fh=fhR.value;D.nws=(fh.properties?.periods||[]).map(p=>({start:iso(new Date(p.startTime)),t:p.temperature,pop:p.probabilityOfPrecipitation?.value??null,dew:p.dewpoint?.value!=null?Math.round(p.dewpoint.value*9/5+32):null,rh:p.relativeHumidity?.value??null,short:p.shortForecast,wind:parseInt(p.windSpeed)}));D.nwsUpdated=fh.properties?.updateTime||fh.properties?.generatedAt}
+  if(fdR.status==='rejected'||fhR.status==='rejected')store.set(ptKey,null);}
  return D;
 }
 function fromSnapshot(S){const st=parse(S.t0),N=S.h.t.length,time=[];for(let i=0;i<N;i++)time.push(iso(new Date(st.getTime()+i*36e5)));
@@ -1808,7 +1826,7 @@ function ago(ms){const m=Math.round((Date.now()-ms)/6e4);return m<1?'just now':m
 window.__wx=()=>D;
 function render(){
  derive();$('locName').textContent=D.place?.name||place.name;
- $('asof').textContent=D.src==='live'?`Updated ${ago(D.fetchedAt)}`:D.src==='cache'?`Offline · last updated ${ago(D.fetchedAt)}`:D.src==='snapshot'?`Captured ${clock(new Date(D.fetchedAt))}`:'Sample data, not a forecast';
+ $('asof').textContent=D.src==='live'?`Updated ${ago(D.fetchedAt)}`:D.src==='prev'?`Updating… last updated ${ago(D.fetchedAt)}`:D.src==='cache'?`Offline · last updated ${ago(D.fetchedAt)}`:D.src==='snapshot'?`Captured ${clock(new Date(D.fetchedAt))}`:'Sample data, not a forecast';
  const demoOn=IS_DEMO&&D.src==='live';const sb=$('sampleBar');sb.style.display=D.src==='sample'||D.src==='snapshot'||demoOn?'':'none';sb.style.background=D.src==='snapshot'||demoOn?'#d0ebff':'#fcc419';sb.style.color=D.src==='snapshot'||demoOn?'#0b2a4a':'#1a1200';
  $('sampleTxt').innerHTML=demoOn?`Demo of the Android app, replaying real data for Macomb 48044 captured ${new Date(DEMO.capture.captured).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}. On your phone the app loads live data. Radar and ZIP search need the app.`:D.src==='snapshot'?`Real forecast for Macomb 48044, captured ${clock(new Date(D.fetchedAt))} from Open-Meteo, the National Weather Service and 6 models. This preview can't refresh it; the installed app loads live data. <a href="#validate" style="color:inherit">Compare sources ›</a>`:'Sample data. Every number below is invented to demo the design. It is not a forecast for this location. <a href="#sources" style="color:inherit">How data works ›</a>';
  Object.entries(CFG.sections).forEach(([id,v])=>{const el=$(id);if(el)el.style.display=v?'':'none'});$('navVal').style.display=CFG.validate?'':'none';{const e=$('mVal');if(e)e.style.display=CFG.validate?'':'none'}$('navHist').style.display=CFG.validate?'':'none';{const e=$('mHist');if(e)e.style.display=CFG.validate?'':'none'}
@@ -1822,7 +1840,7 @@ async function load(){
   if(last&&last.place?.lat===place.lat&&Date.now()-last.fetchedAt<6*36e5){D={...last,src:'cache'};$('mode').textContent='Live data could not load, showing the last good forecast.'}
   else{let S=null;if(Math.abs(place.lat-DEF.lat)<.01&&Math.abs(place.lon-DEF.lon)<.01){try{const r=await fetch('snapshot.json',{cache:'no-store'});if(r.ok)S=await r.json()}catch{}}
    if(S){D=fromSnapshot(S);$('mode').textContent=''}else{D=sample();$('mode').textContent=''}}}
- await Promise.race([bp,new Promise(r=>setTimeout(r,2500))]);Object.keys(radarCache).forEach(k=>delete radarCache[k]);render();busy=false;$('refresh').classList.remove('busy');
+ await Promise.race([bp,new Promise(r=>setTimeout(r,800))]);Object.keys(radarCache).forEach(k=>delete radarCache[k]);render();busy=false;if(D.src==='live')afdLoad(D);$('refresh').classList.remove('busy');
 }
 $('refresh').onclick=load;
 let refT=null;function setRefresh(){clearInterval(refT);if(CFG.refresh>0)refT=setInterval(()=>{if(document.visibilityState==='visible'&&D&&D.src==='live')load()},CFG.refresh*6e4)}setRefresh();
@@ -1863,6 +1881,7 @@ $('locGo').onclick=search;$('locQ').addEventListener('keydown',e=>{if(e.key==='E
 const setU=c=>{CFG.temp=c?'C':'F';saveCFG();$('uF').setAttribute('aria-pressed',!c);$('uC').setAttribute('aria-pressed',c);if(D)render()};
 $('uF').onclick=()=>setU(false);$('uC').onclick=()=>setU(true);$('uF').setAttribute('aria-pressed',!isC());$('uC').setAttribute('aria-pressed',isC());applyTheme();
 if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude|androidplatform/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
+{const last=store.get('wx-last');if(last&&last.place&&Math.abs(last.place.lat-place.lat)<1e-3&&Math.abs(last.place.lon-place.lon)<1e-3&&Date.now()-last.fetchedAt<24*36e5){try{D={...last,src:'prev'};render()}catch(e){D=null}}}
 load();
 }
 </script>

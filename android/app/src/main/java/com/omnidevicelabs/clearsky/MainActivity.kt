@@ -24,9 +24,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * Clearsky is the same web app as the PWA. When online it loads the latest page from the
- * GitHub Pages site (so pushed updates arrive without reinstalling); offline it uses the last
- * downloaded copy, or the copy bundled inside the APK.
+ * Clearsky is the same web app as the PWA. It opens the last page saved from the GitHub Pages
+ * site and quietly downloads any newer one for next launch, so pushed updates arrive without
+ * reinstalling. With nothing saved yet it uses the copy bundled inside the APK.
  * Files in app/src/main/assets are served from a private https address so that
  * the page behaves like a normal website (storage, fetch to Open-Meteo and the NWS).
  * Weather data is fetched directly from the phone. No server, no tunnel.
@@ -130,27 +130,37 @@ class MainActivity : Activity() {
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(START)
     }
 
-    /** Newest app page: GitHub Pages if reachable (saved for offline use), else the saved copy, else the bundled one.
-     *  A download is used only if it looks like a whole Clearsky page, so a bad or partial response can't break the app. */
+    /** App page, without waiting on the network: open the copy saved from GitHub Pages right away and
+     *  fetch a newer one in the background for next launch. The first launch (nothing saved yet) waits
+     *  up to 4 seconds for a download, then uses the copy bundled in the APK. A saved copy older than
+     *  the installed APK is ignored, so a reinstall from Android Studio always wins.
+     *  A download is kept only if it looks like a whole Clearsky page. */
     private fun latestPage(): java.io.InputStream {
         val saved = java.io.File(filesDir, "remote-index.html")
-        try {
-            val c = java.net.URL(REMOTE).openConnection() as java.net.HttpURLConnection
-            c.connectTimeout = 4000; c.readTimeout = 8000; c.useCaches = false
-            c.setRequestProperty("Cache-Control", "no-cache")
-            if (c.responseCode == 200) {
-                val bytes = c.inputStream.use { it.readBytes() }
-                val text = String(bytes, Charsets.UTF_8)
-                if (bytes.size > 100_000 && text.contains("Clearsky") && text.trimEnd().endsWith("</html>")) {
-                    val tmp = java.io.File(filesDir, "remote-index.tmp")
-                    tmp.writeBytes(bytes); tmp.renameTo(saved)
-                    return bytes.inputStream()
-                }
-            }
-        } catch (_: Exception) { }
-        if (saved.length() > 100_000) return saved.inputStream()
+        val installed = try { packageManager.getPackageInfo(packageName, 0).lastUpdateTime } catch (_: Exception) { 0L }
+        val usable = saved.length() > 100_000 && saved.lastModified() > installed
+        if (usable) {
+            Thread { download(saved) }.start()
+            return saved.inputStream()
+        }
+        download(saved)?.let { return it.inputStream() }
         return assets.open("index.html")
     }
+
+    private fun download(saved: java.io.File): ByteArray? = try {
+        val c = java.net.URL(REMOTE).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 4000; c.readTimeout = 8000; c.useCaches = false
+        c.setRequestProperty("Cache-Control", "no-cache")
+        if (c.responseCode != 200) null else {
+            val bytes = c.inputStream.use { it.readBytes() }
+            val text = String(bytes, Charsets.UTF_8)
+            if (bytes.size > 100_000 && text.contains("Clearsky") && text.trimEnd().endsWith("</html>")) {
+                val tmp = java.io.File(filesDir, "remote-index.tmp")
+                tmp.writeBytes(bytes); tmp.renameTo(saved)
+                bytes
+            } else null
+        }
+    } catch (_: Exception) { null }
 
     private fun pushInsets() {
         if (!::web.isInitialized) return
