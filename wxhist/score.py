@@ -1,3 +1,4 @@
+import os
 """Compare every source's forecasts with what happened. Writes data/scores/summary.json and per-month replays."""
 import math, os, glob
 from collections import defaultdict
@@ -320,6 +321,8 @@ class Acc:
         return {k: v for k, v in r.items() if v}
 
 
+MATCH_ANCHOR = os.environ.get("WX_MATCH_ANCHOR", "accuweather")
+
 def run(through=None):
     QC.clear()
     today = datetime.now(UTC).date()
@@ -382,18 +385,34 @@ def run(through=None):
             ob["ty"] = next((v["ty"] for v in per_obs.values() if v["ty"]), None)
             replay = {"obs": ob, "f": {}}
             snow_end = iso(datetime(d.year, d.month, d.day, 12, tzinfo=UTC))
+            # Same-days comparison ("aw" window): every source scored only where the anchor source
+            # (AccuWeather) also has a forecast for that hour, day or rain period, at the same lead.
+            G = {}
+            A = srcs.get(MATCH_ANCHOR)
+            if A is not None and (A.series or A.p12):
+                for L in range(0, 8):
+                    if not A.series.get(L) and not A.p12.get(L):
+                        continue
+                    ahi, alo = A.hilo(L, d)
+                    G[L] = {"t": {t for t in day_hours if A.val(L, t, "tmp") is not None},
+                            "hi": ahi is not None, "lo": alo is not None,
+                            "p": {e for e in ends if A.period(L, e)["pcp"] is not None or A.period(L, e)["pop"] is not None},
+                            "g": A.gust(L, d) is not None,
+                            "sn": A.agg(L, window_hours(snow_end, 24), "snow", sum) is not None}
             for sid, S in srcs.items():
                 for L in range(0, 8):
                     if not S.series.get(L) and not S.p12.get(L):
                         continue
                     a = [acc[(w, sid_st, sid, L)] for w in wins]
+                    g_ = G.get(L)
+                    am = [acc[("aw", sid_st, sid, L)]] if g_ else []
                     fr = {}
                     # hourly temperature
                     for t in day_hours:
                         fv, ovr = S.val(L, t, "tmp"), (asos.get(t) or {}).get("tmp")
                         if fv is not None and ovr is not None:
                             kb = f"tb{bucket(ovr, TB)}"
-                            for x in a:
+                            for x in a + (am if g_ and t in g_["t"] else []):
                                 x.add("t_ae", abs(fv - ovr)); x.add("t_e", fv - ovr); x.add("t_n")
                                 x.add(kb + "_ae", abs(fv - ovr)); x.add(kb + "_n")
                     hi, lo = S.hilo(L, d)
@@ -401,7 +420,7 @@ def run(through=None):
                     for k, fv in (("hi", hi), ("lo", lo)):
                         if fv is not None and ob[k] is not None:
                             ks = f"hs{SEASON[d.month]}"
-                            for x in a:
+                            for x in a + (am if g_ and g_[k] else []):
                                 x.add(k + "_ae", abs(fv - ob[k])); x.add(k + "_e", fv - ob[k]); x.add(k + "_n")
                                 x.add(ks + "_ae", abs(fv - ob[k])); x.add(ks + "_n")
                     # precipitation periods
@@ -413,25 +432,26 @@ def run(through=None):
                             continue
                         ow = op["pcp"] >= 0.01
                         fw = fp["pcp"] >= 0.01 if fp["pcp"] is not None else (fp["pop"] >= 50 if fp["pop"] is not None else None)
+                        ap = a + (am if g_ and e in g_["p"] else [])
                         if fw is not None:
-                            for x in a:
+                            for x in ap:
                                 x.add("p_h" if fw and ow else "p_m" if ow else "p_f" if fw else "p_c")
                             if ow:
                                 kp = f"pb{bucket(op['pcp'], PB)}"
                                 for x in a:
                                     x.add(kp + "_hit", 1.0 if fw else 0.0); x.add(kp + "_n")
                         if fp["pcp"] is not None and (ow or fp["pcp"] >= 0.01):
-                            for x in a:
+                            for x in ap:
                                 x.add("pa_ae", abs(fp["pcp"] - op["pcp"])); x.add("pa_n")
                         if fp["pop"] is not None:
-                            for x in a:
+                            for x in ap:
                                 x.add("b_se", (fp["pop"] / 100 - ow) ** 2); x.add("b_n")
                             if 1 <= L <= 3:
                                 for w in wins:
                                     b = rel[(w, sid_st, sid)][min(10, int(round(fp["pop"] / 10)))]
                                     b[0] += 1; b[1] += ow
                         if op["ty"] and fp["ty"]:
-                            for x in a:
+                            for x in ap:
                                 x.add("ty_ok", fp["ty"] == op["ty"]); x.add("ty_n")
                     amts = [p["pcp"] for p in pers.values()]
                     fr["p"] = round(sum(amts), 2) if all(v is not None for v in amts) else None
@@ -445,13 +465,13 @@ def run(through=None):
                         fs = S.agg(L, window_hours(snow_end, 24), "snow", sum)
                     fr["sn"] = round(fs, 1) if fs is not None else None
                     if fs is not None and ob["sn"] is not None and (fs >= 0.1 or ob["sn"] >= 0.1):
-                        for x in a:
+                        for x in a + (am if g_ and g_["sn"] else []):
                             x.add("sn_ae", abs(fs - ob["sn"])); x.add("sn_e", fs - ob["sn"]); x.add("sn_n")
                     g = S.gust(L, d)
                     fr["g"] = round(g) if g is not None else None
                     if g is not None and ob["g"] is not None:
                         kg = f"gb{bucket(ob['g'], GB)}"
-                        for x in a:
+                        for x in a + (am if g_ and g_["g"] else []):
                             x.add("g_ae", abs(g - ob["g"])); x.add("g_n")
                             x.add(kg + "_ae", abs(g - ob["g"])); x.add(kg + "_n")
                     if any(v is not None for v in fr.values()) and L >= 1:
@@ -478,6 +498,8 @@ def run(through=None):
         "stations": [{"id": s["id"], "name": s["name"], "area": s.get("area", s["name"])} for s in config.STATIONS],
         "sources": {k: {"name": v[0], "kind": v[1]} for k, v in config.SOURCES.items()},
         "m": m, "rel": rl, "qc": QC,
+        "matched": {"window": "aw", "anchor": MATCH_ANCHOR,
+                    "about": "m['aw']: every source scored only on the hours, days and rain periods the anchor source also forecast, at the same lead."},
         "buckets": {"tb": TB, "pb": PB, "gb": GB, "hs": ["Winter", "Spring", "Summer", "Fall"]},
     }
     save(path("scores", "summary.json"), summary)

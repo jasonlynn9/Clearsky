@@ -1,8 +1,10 @@
 name: AccuWeather trial collection
-# Runs every 2 hours until the developer trial ends (Jan 2, 2027). Data is sealed before commit.
+# Fires twice an hour (GitHub skips or delays many scheduled runs); the collector only calls
+# AccuWeather when a fetch is due, so extra runs cost nothing. Stops after the trial (Jan 2, 2027).
+# Data is sealed before commit.
 on:
   schedule:
-    - cron: "41 */2 * * *"
+    - cron: "11,41 * * * *"
   workflow_dispatch:
 concurrency:
   group: accuweather
@@ -21,7 +23,8 @@ jobs:
           python-version: "3.12"
       - name: Collect (stops itself after the trial ends)
         run: '[ "$(date -u +%Y%m%d)" -le 20270102 ] && python -m wxhist accu || echo "Trial over, nothing collected"'
-      - name: Save data
+      - name: Save data (even if a station failed)
+        if: always()
         run: |
           git config user.name "clearsky-bot"
           git config user.email "clearsky-bot@users.noreply.github.com"
