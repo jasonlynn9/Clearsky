@@ -3,8 +3,8 @@
 Everything AccuWeather returns is sealed (see common.seal) before it is committed, because their data may not
 be republished in this public repo. Only aggregate accuracy scores are published.
 
-The workflow fires twice an hour (GitHub often skips or delays scheduled runs); each fetch only
-happens when it is due, so missed runs are made up without spending extra. For each of the 7 stations
+The workflow runs as a self-starting chain about every 52 minutes (GitHub dropped most scheduled runs),
+with the cron as a watchdog; each fetch only happens when it is due, so extra runs cost nothing. For each of the 7 stations
 (about 210 calls a day):
   hourly 120 h forecast            when 50+ minutes since the last one  -> scoring, and how forecasts change as an hour approaches
   daily 15 day forecast            when 5.5+ hours since the last one   -> day/night phrases, snow and ice amounts, type odds
