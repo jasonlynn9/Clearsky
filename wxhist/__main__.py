@@ -39,19 +39,19 @@ def main():
     if a.cmd == "awcheck":
         # Which night does AccuWeather's daily minimum describe? Compare both readings with
         # AccuWeather's own hourly forecasts at the same lead. Prints averages only.
-        from . import score, config as cfg
+        from . import score as sc, config as cfg
         from .common import tz_of
         res = {0: [0.0, 0], 1: [0.0, 0]}
         cov = {}
         for st in cfg.STATIONS:
-            S = score.Source("accuweather", st["id"], {})
+            S = sc.Source("accuweather", st["id"], {})
             for shift in (0, 1):
-                score.AW_LOW_SHIFT = shift
-                hi, lo = score.aw_daily(st["id"])
+                sc.AW_LOW_SHIFT = shift
+                hi, lo = sc.aw_daily(st["id"])
                 for L in range(0, 5):
                     for d, v in lo.get(L, {}).items():
                         tz = tz_of(st["id"])
-                        h = S.agg(L, score.local_day_hours(d - score.timedelta(days=1), 19, 32, tz), "tmp", min)
+                        h = S.agg(L, sc.local_day_hours(d - sc.timedelta(days=1), 19, 32, tz), "tmp", min)
                         if h is not None:
                             res[shift][0] += abs(v - h); res[shift][1] += 1
                 if shift == 1:
