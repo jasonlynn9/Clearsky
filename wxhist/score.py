@@ -74,6 +74,37 @@ def _issues(kind, src, st):
     return sorted(out, key=lambda r: r["issued"])
 
 
+AW_LOW_SHIFT = 1   # AccuWeather's daily minimum is the night after its date (7 AM to 7 AM); our low for day d is the night before d
+
+
+def aw_daily(st):
+    """Highs and lows from AccuWeather's 15-day forecasts in the sealed raw archive.
+    Lead = whole days from issue to mid-afternoon (high) or 3 AM (low) of the day; latest issue wins."""
+    from .common import load_sealed
+    tz = tz_of(st)
+    hi, lo = defaultdict(dict), defaultdict(dict)
+    for f in sorted(glob.glob(os.path.join(config.DATA_DIR, "private", "accuweather", "raw", "*.sealed.json"))):
+        day = os.path.basename(f)[:10]
+        raw = load_sealed(f, {}, config.ACCUWEATHER_KEY) if config.ACCUWEATHER_KEY else {}
+        for key in sorted(raw):
+            if not key.endswith(f" daily {st}"):
+                continue
+            issued = datetime.strptime(day + key[:4], "%Y-%m-%d%H%M").replace(tzinfo=UTC)
+            for r in (raw[key] or {}).get("DailyForecasts", []):
+                try:
+                    dd = parse_iso(r["Date"]).astimezone(tz).date()
+                    mx, mn = r["Temperature"]["Maximum"]["Value"], r["Temperature"]["Minimum"]["Value"]
+                except (KeyError, TypeError, ValueError):
+                    continue
+                Lh = lead_of(iso(datetime(dd.year, dd.month, dd.day, 15, tzinfo=tz)), iso(issued))
+                dl = dd + timedelta(days=AW_LOW_SHIFT)
+                Ll = lead_of(iso(datetime(dl.year, dl.month, dl.day, 3, tzinfo=tz)), iso(issued))
+                if 0 <= Lh <= 14 and mx is not None:
+                    hi[Lh][dd] = mx
+                if 0 <= Ll <= 14 and mn is not None:
+                    lo[Ll][dl] = mn
+    return hi, lo
+
 def lead_of(valid, issued):
     return int((parse_iso(valid) - parse_iso(issued)).total_seconds() // 86400)
 
@@ -157,6 +188,7 @@ class Source:
         kind = config.SOURCES[sid][1]
         self.series = {}   # L -> {iso: rec}
         self.p12 = {}      # L -> {iso_end: rec}   (NWS text only)
+        self.dhi, self.dlo = {}, {}   # L -> {date: value}  (AccuWeather 15-day forecasts)
         if kind == "model":
             self.series = cache.setdefault(("m", sid, st), load_model(sid.split(":", 1)[1], st))
             self.snow_ratio = 7.0
@@ -167,6 +199,8 @@ class Source:
         elif sid in ("nws_grid", "metno", "accuweather"):
             self.series = by_lead(_issues("snap", sid, st), "h")
             self.snow_ratio = 10.0
+            if sid == "accuweather":
+                self.dhi, self.dlo = aw_daily(st)
         elif sid == "blend":
             parts = [cache.setdefault(("m", "om:" + m, st), load_model(m, st)) for m in config.BLEND_MODELS]
             for L in range(0, 8):
@@ -268,8 +302,14 @@ class Source:
             # Offices put these columns at different local hours (Detroit 7 PM / 7 AM, San Francisco 4 PM / 4 AM).
             return pick((19, 20, 18, 21, 16, 17), "mx"), pick((7, 8, 6, 9, 4, 5), "mn")
         tz = tz_of(self.st)
-        return (self.agg(L, local_day_hours(d, 7, 19, tz), "tmp", max),
-                self.agg(L, local_day_hours(d - timedelta(days=1), 19, 32, tz), "tmp", min))
+        hi = self.agg(L, local_day_hours(d, 7, 19, tz), "tmp", max)
+        lo = self.agg(L, local_day_hours(d - timedelta(days=1), 19, 32, tz), "tmp", min)
+        # Past AccuWeather's 5-day hourly forecast, use its 15-day forecast's highs and lows.
+        if hi is None and self.dhi:
+            hi = self.dhi.get(L, {}).get(d)
+        if lo is None and self.dlo:
+            lo = self.dlo.get(L, {}).get(d)
+        return hi, lo
 
     def gust(self, L, d):
         hrs = local_day_hours(d, 0, 23, tz_of(self.st))
@@ -330,6 +370,7 @@ def run(through=None):
     daily = load_daily()
     daily_st = {}
     cache, days_out = {}, defaultdict(dict)
+    longacc = defaultdict(lambda: [0.0, 0.0, 0])
     bias_out = {}
     acc = defaultdict(Acc)                 # (window, st, src, L)
     rel = defaultdict(lambda: [[0, 0] for _ in range(11)])  # (window, st, src) -> bins of [n, wet]
@@ -384,6 +425,13 @@ def run(through=None):
             ob["p"] = round(sum(v["pcp"] for v in per_obs.values()), 2) if all(v["pcp"] is not None for v in per_obs.values()) else None
             ob["ty"] = next((v["ty"] for v in per_obs.values() if v["ty"]), None)
             replay = {"obs": ob, "f": {}}
+            AW = srcs.get("accuweather")
+            if AW is not None:
+                for L in range(8, 15):
+                    for k, fv in (("hi", AW.dhi.get(L, {}).get(d)), ("lo", AW.dlo.get(L, {}).get(d))):
+                        if fv is not None and ob.get(k) is not None:
+                            x = longacc[(sid_st, L, k)]
+                            x[0] += abs(fv - ob[k]); x[1] += fv - ob[k]; x[2] += 1
             snow_end = iso(datetime(d.year, d.month, d.day, 12, tzinfo=UTC))
             # Same-days comparison ("aw" window): every source scored only where the anchor source
             # (AccuWeather) also has a forecast for that hour, day or rain period, at the same lead.
@@ -391,7 +439,7 @@ def run(through=None):
             A = srcs.get(MATCH_ANCHOR)
             if A is not None and (A.series or A.p12):
                 for L in range(0, 8):
-                    if not A.series.get(L) and not A.p12.get(L):
+                    if not A.series.get(L) and not A.p12.get(L) and not A.dhi.get(L):
                         continue
                     ahi, alo = A.hilo(L, d)
                     G[L] = {"t": {t for t in day_hours if A.val(L, t, "tmp") is not None},
@@ -401,7 +449,7 @@ def run(through=None):
                             "sn": A.agg(L, window_hours(snow_end, 24), "snow", sum) is not None}
             for sid, S in srcs.items():
                 for L in range(0, 8):
-                    if not S.series.get(L) and not S.p12.get(L):
+                    if not S.series.get(L) and not S.p12.get(L) and not S.dhi.get(L):
                         continue
                     a = [acc[(w, sid_st, sid, L)] for w in wins]
                     g_ = G.get(L)
@@ -498,6 +546,9 @@ def run(through=None):
         "stations": [{"id": s["id"], "name": s["name"], "area": s.get("area", s["name"])} for s in config.STATIONS],
         "sources": {k: {"name": v[0], "kind": v[1]} for k, v in config.SOURCES.items()},
         "m": m, "rel": rl, "qc": QC,
+        "aw_long": {s_: {str(L): {k: [round(v[0] / v[2], 2), round(v[1] / v[2], 2), v[2]]
+                                  for (s2, L2, k), v in longacc.items() if s2 == s_ and L2 == L and v[2]}
+                         for L in range(8, 15)} for s_ in {k[0] for k in longacc}},
         "matched": {"window": "aw", "anchor": MATCH_ANCHOR,
                     "about": "m['aw']: every source scored only on the hours, days and rain periods the anchor source also forecast, at the same lead."},
         "buckets": {"tb": TB, "pb": PB, "gb": GB, "hs": ["Winter", "Spring", "Summer", "Fall"]},

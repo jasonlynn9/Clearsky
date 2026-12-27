@@ -7,7 +7,7 @@ from . import obs, forecasts, snapshots, score
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["backfill", "daily", "score", "snapshot", "climate", "preview", "accu"])
+    ap.add_argument("cmd", choices=["backfill", "daily", "score", "snapshot", "climate", "preview", "accu", "awcheck"])
     ap.add_argument("--days", type=int, default=365)
     ap.add_argument("--start", default="", help="YYYY-MM-DD, overrides --days")
     ap.add_argument("--end", default="", help="YYYY-MM-DD, default yesterday")
@@ -35,6 +35,30 @@ def main():
     if a.cmd == "climate":
         from . import climate
         climate.run()
+        return
+    if a.cmd == "awcheck":
+        # Which night does AccuWeather's daily minimum describe? Compare both readings with
+        # AccuWeather's own hourly forecasts at the same lead. Prints averages only.
+        from . import score, config as cfg
+        from .common import tz_of
+        res = {0: [0.0, 0], 1: [0.0, 0]}
+        cov = {}
+        for st in cfg.STATIONS:
+            S = score.Source("accuweather", st["id"], {})
+            for shift in (0, 1):
+                score.AW_LOW_SHIFT = shift
+                hi, lo = score.aw_daily(st["id"])
+                for L in range(0, 5):
+                    for d, v in lo.get(L, {}).items():
+                        tz = tz_of(st["id"])
+                        h = S.agg(L, score.local_day_hours(d - score.timedelta(days=1), 19, 32, tz), "tmp", min)
+                        if h is not None:
+                            res[shift][0] += abs(v - h); res[shift][1] += 1
+                if shift == 1:
+                    cov[st["id"]] = {L: (len(hi.get(L, {})), len(lo.get(L, {}))) for L in range(0, 15)}
+        for shift, (e, n) in res.items():
+            print(f"low alignment shift={shift}: mean gap to hourly-derived low {e / n:.2f} F over {n} days" if n else f"shift={shift}: no data")
+        print("days with daily highs/lows per lead:", cov.get("MTC"))
         return
     if a.cmd == "accu":
         from . import accu
