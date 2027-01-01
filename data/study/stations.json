@@ -1,0 +1,905 @@
+{
+ "rules": "10 per region, >= 160 km apart, longest record first, record since 2005 or earlier",
+ "stations": [
+  {
+   "id": "ELM",
+   "name": "Elmira / Corning",
+   "state": "NY",
+   "lat": 42.1571,
+   "lon": -76.8994,
+   "tz": "America/New_York",
+   "begin": "1929-05-01",
+   "region": "Northeast"
+  },
+  {
+   "id": "ERI",
+   "name": "ERIE INTL AIRPORT",
+   "state": "PA",
+   "lat": 42.08,
+   "lon": -80.18,
+   "tz": "America/New_York",
+   "begin": "1929-10-16",
+   "region": "Northeast"
+  },
+  {
+   "id": "ABE",
+   "name": "ALLENTOWN-BETHLEHEM",
+   "state": "PA",
+   "lat": 40.6508,
+   "lon": -75.4492,
+   "tz": "America/New_York",
+   "begin": "1929-12-31",
+   "region": "Northeast"
+  },
+  {
+   "id": "AGC",
+   "name": "PITTSBURGH/ALLEGHEN",
+   "state": "PA",
+   "lat": 40.3547,
+   "lon": -79.9217,
+   "tz": "America/New_York",
+   "begin": "1930-12-31",
+   "region": "Northeast"
+  },
+  {
+   "id": "BOS",
+   "name": "BOSTON/LOGAN INTL",
+   "state": "MA",
+   "lat": 42.3606,
+   "lon": -71.0097,
+   "tz": "America/New_York",
+   "begin": "1936-01-01",
+   "region": "Northeast"
+  },
+  {
+   "id": "PQI",
+   "name": "PRESQUE ISLE (AWOS)",
+   "state": "ME",
+   "lat": 46.689,
+   "lon": -68.0448,
+   "tz": "America/New_York",
+   "begin": "1941-10-31",
+   "region": "Northeast"
+  },
+  {
+   "id": "BGR",
+   "name": "BANGOR INTL ARPT",
+   "state": "ME",
+   "lat": 44.8074,
+   "lon": -68.8281,
+   "tz": "America/New_York",
+   "begin": "1941-11-30",
+   "region": "Northeast"
+  },
+  {
+   "id": "GTB",
+   "name": "FORT DRUM/WHEELER",
+   "state": "NY",
+   "lat": 44.0556,
+   "lon": -75.7195,
+   "tz": "America/New_York",
+   "begin": "1942-01-01",
+   "region": "Northeast"
+  },
+  {
+   "id": "BDR",
+   "name": "Bridgeport/Sikorsky",
+   "state": "CT",
+   "lat": 41.1583,
+   "lon": -73.1289,
+   "tz": "America/New_York",
+   "begin": "1942-12-08",
+   "region": "Northeast"
+  },
+  {
+   "id": "ADW",
+   "name": "ANDREWS AFB",
+   "state": "MD",
+   "lat": 38.8108,
+   "lon": -76.867,
+   "tz": "America/New_York",
+   "begin": "1943-06-19",
+   "region": "Northeast"
+  },
+  {
+   "id": "MTC",
+   "name": "SELFRIDGE ANGB",
+   "state": "MI",
+   "lat": 42.6083,
+   "lon": -82.8355,
+   "tz": "America/Detroit",
+   "begin": "1936-12-01",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "DSM",
+   "name": "Des Moines",
+   "state": "IA",
+   "lat": 41.534,
+   "lon": -93.6531,
+   "tz": "America/Chicago",
+   "begin": "1928-01-01",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "MKE",
+   "name": "MILWAUKEE",
+   "state": "WI",
+   "lat": 42.9472,
+   "lon": -87.8967,
+   "tz": "America/Chicago",
+   "begin": "1929-03-11",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "STP",
+   "name": "ST. PAUL",
+   "state": "MN",
+   "lat": 44.9345,
+   "lon": -93.06,
+   "tz": "America/Chicago",
+   "begin": "1929-07-01",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "BRL",
+   "name": "BURLINGTON",
+   "state": "IA",
+   "lat": 40.7729,
+   "lon": -91.1255,
+   "tz": "America/Chicago",
+   "begin": "1931-09-01",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "AXN",
+   "name": "ALEXANDRIA",
+   "state": "MN",
+   "lat": 45.8663,
+   "lon": -95.3947,
+   "tz": "America/Chicago",
+   "begin": "1931-11-02",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "LSE",
+   "name": "La Crosse",
+   "state": "WI",
+   "lat": 43.8792,
+   "lon": -91.253,
+   "tz": "America/Chicago",
+   "begin": "1933-05-22",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "INL",
+   "name": "International Falls",
+   "state": "MN",
+   "lat": 48.5595,
+   "lon": -93.3956,
+   "tz": "America/Chicago",
+   "begin": "1939-10-25",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "SUX",
+   "name": "SIOUX CITY",
+   "state": "IA",
+   "lat": 42.3917,
+   "lon": -96.3795,
+   "tz": "America/Chicago",
+   "begin": "1939-12-04",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "DLH",
+   "name": "DULUTH",
+   "state": "MN",
+   "lat": 46.8421,
+   "lon": -92.1936,
+   "tz": "America/Chicago",
+   "begin": "1940-08-08",
+   "region": "Upper Midwest"
+  },
+  {
+   "id": "TYS",
+   "name": "KNOXVILLE MUNICIPAL",
+   "state": "TN",
+   "lat": 35.8181,
+   "lon": -83.9858,
+   "tz": "America/New_York",
+   "begin": "1900-12-31",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "EVV",
+   "name": "EVANSVILLE",
+   "state": "IN",
+   "lat": 38.0441,
+   "lon": -87.5205,
+   "tz": "America/Chicago",
+   "begin": "1901-01-01",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "FWA",
+   "name": "Fort Wayne",
+   "state": "IN",
+   "lat": 40.9725,
+   "lon": -85.2064,
+   "tz": "America/Indiana/Indianapolis",
+   "begin": "1911-05-20",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "AKR",
+   "name": "Akron",
+   "state": "OH",
+   "lat": 41.0375,
+   "lon": -81.4669,
+   "tz": "America/New_York",
+   "begin": "1928-08-13",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "MDW",
+   "name": "CHICAGO",
+   "state": "IL",
+   "lat": 41.786,
+   "lon": -87.7524,
+   "tz": "America/Chicago",
+   "begin": "1928-10-04",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "LUK",
+   "name": "CINCINNAT/LUNKEN",
+   "state": "OH",
+   "lat": 39.1033,
+   "lon": -84.4186,
+   "tz": "America/New_York",
+   "begin": "1928-10-28",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "MKC",
+   "name": "KANSAS CITY/DNTN",
+   "state": "MO",
+   "lat": 39.123,
+   "lon": -94.593,
+   "tz": "America/Chicago",
+   "begin": "1929-01-01",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "STL",
+   "name": "ST. LOUIS",
+   "state": "MO",
+   "lat": 38.7524,
+   "lon": -90.3734,
+   "tz": "America/Chicago",
+   "begin": "1929-01-01",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "MLI",
+   "name": "Moline",
+   "state": "IL",
+   "lat": 41.4485,
+   "lon": -90.5075,
+   "tz": "America/Chicago",
+   "begin": "1929-07-08",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "IND",
+   "name": "INDIANAPOLIS",
+   "state": "IN",
+   "lat": 39.7084,
+   "lon": -86.3048,
+   "tz": "America/Indiana/Indianapolis",
+   "begin": "1931-04-01",
+   "region": "Ohio Valley"
+  },
+  {
+   "id": "FMY",
+   "name": "FORT MYERS/PAGE FLD",
+   "state": "FL",
+   "lat": 26.585,
+   "lon": -81.8614,
+   "tz": "America/New_York",
+   "begin": "1919-08-01",
+   "region": "Southeast"
+  },
+  {
+   "id": "MLB",
+   "name": "Melbourne Orlando Intl",
+   "state": "FL",
+   "lat": 28.1028,
+   "lon": -80.6453,
+   "tz": "America/New_York",
+   "begin": "1928-01-01",
+   "region": "Southeast"
+  },
+  {
+   "id": "DCA",
+   "name": "WASHINGTON/NATIONAL",
+   "state": "VA",
+   "lat": 38.8472,
+   "lon": -77.0346,
+   "tz": "America/New_York",
+   "begin": "1929-07-01",
+   "region": "Southeast"
+  },
+  {
+   "id": "SPA",
+   "name": "Spartanburg",
+   "state": "SC",
+   "lat": 34.9157,
+   "lon": -81.9565,
+   "tz": "America/New_York",
+   "begin": "1930-06-01",
+   "region": "Southeast"
+  },
+  {
+   "id": "SSI",
+   "name": "BRUNSWICK/MALCOLM",
+   "state": "GA",
+   "lat": 31.1522,
+   "lon": -81.3908,
+   "tz": "America/New_York",
+   "begin": "1930-06-01",
+   "region": "Southeast"
+  },
+  {
+   "id": "MIA",
+   "name": "MIAMI INTL AIRPORT",
+   "state": "FL",
+   "lat": 25.788,
+   "lon": -80.3169,
+   "tz": "America/New_York",
+   "begin": "1932-07-01",
+   "region": "Southeast"
+  },
+  {
+   "id": "EYW",
+   "name": "Key West",
+   "state": "FL",
+   "lat": 24.5561,
+   "lon": -81.7596,
+   "tz": "America/New_York",
+   "begin": "1932-07-06",
+   "region": "Southeast"
+  },
+  {
+   "id": "MXF",
+   "name": "MAXWELL AFB/MONTGOM",
+   "state": "AL",
+   "lat": 32.3829,
+   "lon": -86.3658,
+   "tz": "America/Chicago",
+   "begin": "1935-10-01",
+   "region": "Southeast"
+  },
+  {
+   "id": "LFI",
+   "name": "LANGLEY AFB/HAMPTON",
+   "state": "VA",
+   "lat": 37.0828,
+   "lon": -76.3605,
+   "tz": "America/New_York",
+   "begin": "1936-10-01",
+   "region": "Southeast"
+  },
+  {
+   "id": "TLH",
+   "name": "TALLAHASSEE RGNL",
+   "state": "FL",
+   "lat": 30.3935,
+   "lon": -84.3514,
+   "tz": "America/New_York",
+   "begin": "1937-02-22",
+   "region": "Southeast"
+  },
+  {
+   "id": "BIS",
+   "name": "BISMARCK",
+   "state": "ND",
+   "lat": 46.7727,
+   "lon": -100.7458,
+   "tz": "America/Chicago",
+   "begin": "1900-12-31",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "GPI",
+   "name": "KALISPELL",
+   "state": "MT",
+   "lat": 48.3042,
+   "lon": -114.2636,
+   "tz": "America/Denver",
+   "begin": "1900-12-31",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "LAR",
+   "name": "LARAMIE/GEN. BREES",
+   "state": "WY",
+   "lat": 41.3121,
+   "lon": -105.675,
+   "tz": "America/Denver",
+   "begin": "1928-11-26",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "OMA",
+   "name": "OMAHA/EPPLEY",
+   "state": "NE",
+   "lat": 41.3103,
+   "lon": -95.8992,
+   "tz": "America/Chicago",
+   "begin": "1929-01-01",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "GRI",
+   "name": "GRAND ISLAND",
+   "state": "NE",
+   "lat": 40.9675,
+   "lon": -98.3096,
+   "tz": "America/Chicago",
+   "begin": "1929-02-04",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "RKS",
+   "name": "ROCK SPRINGS",
+   "state": "WY",
+   "lat": 41.5942,
+   "lon": -109.0652,
+   "tz": "America/Denver",
+   "begin": "1930-04-09",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "BTM",
+   "name": "BUTTE/BERT MOONEY",
+   "state": "MT",
+   "lat": 45.9548,
+   "lon": -112.4975,
+   "tz": "America/Denver",
+   "begin": "1931-04-06",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "FSD",
+   "name": "SIOUX FALLS",
+   "state": "SD",
+   "lat": 43.5769,
+   "lon": -96.7536,
+   "tz": "America/Chicago",
+   "begin": "1932-01-15",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "LBF",
+   "name": "North Platte",
+   "state": "NE",
+   "lat": 41.1219,
+   "lon": -100.669,
+   "tz": "America/Chicago",
+   "begin": "1933-06-01",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "ABR",
+   "name": "ABERDEEN",
+   "state": "SD",
+   "lat": 45.45,
+   "lon": -98.42,
+   "tz": "America/Chicago",
+   "begin": "1934-08-08",
+   "region": "Northern Rockies and Plains"
+  },
+  {
+   "id": "MLU",
+   "name": "MONROE REGIONAL",
+   "state": "LA",
+   "lat": 32.5109,
+   "lon": -92.0377,
+   "tz": "America/Chicago",
+   "begin": "1912-07-01",
+   "region": "South"
+  },
+  {
+   "id": "CWF",
+   "name": "Lake Charles - Chennault Intl",
+   "state": "LA",
+   "lat": 30.2106,
+   "lon": -93.1432,
+   "tz": "America/Chicago",
+   "begin": "1918-01-01",
+   "region": "South"
+  },
+  {
+   "id": "HOU",
+   "name": "HOUSTON/WILL HOBBY",
+   "state": "TX",
+   "lat": 29.6375,
+   "lon": -95.2824,
+   "tz": "America/Chicago",
+   "begin": "1929-02-01",
+   "region": "South"
+  },
+  {
+   "id": "ACT",
+   "name": "Waco",
+   "state": "TX",
+   "lat": 31.618,
+   "lon": -97.2283,
+   "tz": "America/Chicago",
+   "begin": "1929-03-11",
+   "region": "South"
+  },
+  {
+   "id": "ELP",
+   "name": "EL PASO INTL ARPT",
+   "state": "TX",
+   "lat": 31.8111,
+   "lon": -106.3758,
+   "tz": "America/Denver",
+   "begin": "1930-01-01",
+   "region": "South"
+  },
+  {
+   "id": "TUL",
+   "name": "TULSA INTL ARPT(AW)",
+   "state": "OK",
+   "lat": 36.1984,
+   "lon": -95.8881,
+   "tz": "America/Chicago",
+   "begin": "1930-01-01",
+   "region": "South"
+  },
+  {
+   "id": "MAF",
+   "name": "Midland Intl",
+   "state": "TX",
+   "lat": 31.9466,
+   "lon": -102.2075,
+   "tz": "America/Chicago",
+   "begin": "1930-06-01",
+   "region": "South"
+  },
+  {
+   "id": "ABI",
+   "name": "Abilene",
+   "state": "TX",
+   "lat": 32.4106,
+   "lon": -99.6821,
+   "tz": "America/Chicago",
+   "begin": "1930-08-11",
+   "region": "South"
+  },
+  {
+   "id": "AMA",
+   "name": "Amarillo - Rick Husband Intl",
+   "state": "TX",
+   "lat": 35.2194,
+   "lon": -101.7059,
+   "tz": "America/Chicago",
+   "begin": "1932-01-01",
+   "region": "South"
+  },
+  {
+   "id": "DDC",
+   "name": "Dodge City",
+   "state": "KS",
+   "lat": 37.7631,
+   "lon": -99.9654,
+   "tz": "America/Chicago",
+   "begin": "1932-01-01",
+   "region": "South"
+  },
+  {
+   "id": "PRC",
+   "name": "PRESCOTT/LOVE FLD",
+   "state": "AZ",
+   "lat": 34.65,
+   "lon": -112.42,
+   "tz": "America/Phoenix",
+   "begin": "1918-08-06",
+   "region": "Southwest"
+  },
+  {
+   "id": "CDC",
+   "name": "CEDAR CITY MUNI",
+   "state": "UT",
+   "lat": 37.7,
+   "lon": -113.1,
+   "tz": "America/Denver",
+   "begin": "1928-01-01",
+   "region": "Southwest"
+  },
+  {
+   "id": "TUS",
+   "name": "TUCSON INTL AIRPORT",
+   "state": "AZ",
+   "lat": 32.1203,
+   "lon": -110.938,
+   "tz": "America/Phoenix",
+   "begin": "1928-05-01",
+   "region": "Southwest"
+  },
+  {
+   "id": "SLC",
+   "name": "SALT LAKE CITY INTL",
+   "state": "UT",
+   "lat": 40.78,
+   "lon": -111.97,
+   "tz": "America/Denver",
+   "begin": "1930-02-06",
+   "region": "Southwest"
+  },
+  {
+   "id": "INW",
+   "name": "WINSLOW (AUT)",
+   "state": "AZ",
+   "lat": 35.0219,
+   "lon": -110.7225,
+   "tz": "America/Phoenix",
+   "begin": "1931-02-01",
+   "region": "Southwest"
+  },
+  {
+   "id": "CAO",
+   "name": "Clayton",
+   "state": "NM",
+   "lat": 36.4486,
+   "lon": -103.1539,
+   "tz": "America/Denver",
+   "begin": "1932-02-21",
+   "region": "Southwest"
+  },
+  {
+   "id": "ABQ",
+   "name": "ALBUQUERQUE INTL",
+   "state": "NM",
+   "lat": 35.0419,
+   "lon": -106.6155,
+   "tz": "America/Denver",
+   "begin": "1941-07-01",
+   "region": "Southwest"
+  },
+  {
+   "id": "ROW",
+   "name": "ROSWELL/INDUSTRIAL",
+   "state": "NM",
+   "lat": 33.3,
+   "lon": -104.53,
+   "tz": "America/Denver",
+   "begin": "1942-07-13",
+   "region": "Southwest"
+  },
+  {
+   "id": "ENV",
+   "name": "WENDOVER (AUT)",
+   "state": "UT",
+   "lat": 40.7187,
+   "lon": -114.0309,
+   "tz": "America/Denver",
+   "begin": "1942-08-01",
+   "region": "Southwest"
+  },
+  {
+   "id": "COS",
+   "name": "COLORADO SPRINGS",
+   "state": "CO",
+   "lat": 38.8058,
+   "lon": -104.7008,
+   "tz": "America/Denver",
+   "begin": "1942-09-01",
+   "region": "Southwest"
+  },
+  {
+   "id": "GEG",
+   "name": "SPOKANE INTL ARPT",
+   "state": "WA",
+   "lat": 47.6216,
+   "lon": -117.528,
+   "tz": "America/Los_Angeles",
+   "begin": "1900-12-31",
+   "region": "Northwest"
+  },
+  {
+   "id": "PIH",
+   "name": "POCATELLO MUNICIPAL",
+   "state": "ID",
+   "lat": 42.9098,
+   "lon": -112.5959,
+   "tz": "America/Boise",
+   "begin": "1900-12-31",
+   "region": "Northwest"
+  },
+  {
+   "id": "RBG",
+   "name": "ROSEBURG MUNICIPAL",
+   "state": "OR",
+   "lat": 43.2388,
+   "lon": -123.3559,
+   "tz": "America/Los_Angeles",
+   "begin": "1901-01-01",
+   "region": "Northwest"
+  },
+  {
+   "id": "YKM",
+   "name": "YAKIMA AIR TERMINAL",
+   "state": "WA",
+   "lat": 46.5682,
+   "lon": -120.5441,
+   "tz": "America/Los_Angeles",
+   "begin": "1909-03-01",
+   "region": "Northwest"
+  },
+  {
+   "id": "SLE",
+   "name": "SALEM/MCNARY",
+   "state": "OR",
+   "lat": 44.9095,
+   "lon": -123.0025,
+   "tz": "America/Los_Angeles",
+   "begin": "1928-06-25",
+   "region": "Northwest"
+  },
+  {
+   "id": "BOI",
+   "name": "BOISE MUNICIPAL",
+   "state": "ID",
+   "lat": 43.5667,
+   "lon": -116.2406,
+   "tz": "America/Boise",
+   "begin": "1929-01-01",
+   "region": "Northwest"
+  },
+  {
+   "id": "TCM",
+   "name": "MC CHORD AFB/TACOMA",
+   "state": "WA",
+   "lat": 47.1377,
+   "lon": -122.4765,
+   "tz": "America/Los_Angeles",
+   "begin": "1929-06-10",
+   "region": "Northwest"
+  },
+  {
+   "id": "BLI",
+   "name": "BELLINGHAM INTL",
+   "state": "WA",
+   "lat": 48.7927,
+   "lon": -122.5375,
+   "tz": "America/Los_Angeles",
+   "begin": "1930-02-05",
+   "region": "Northwest"
+  },
+  {
+   "id": "ALW",
+   "name": "WALLA WALLA RGN",
+   "state": "WA",
+   "lat": 46.0948,
+   "lon": -118.289,
+   "tz": "America/Los_Angeles",
+   "begin": "1931-01-11",
+   "region": "Northwest"
+  },
+  {
+   "id": "RDM",
+   "name": "REDMOND (AWOS)",
+   "state": "OR",
+   "lat": 44.2539,
+   "lon": -121.15,
+   "tz": "America/Los_Angeles",
+   "begin": "1942-01-01",
+   "region": "Northwest"
+  },
+  {
+   "id": "OAK",
+   "name": "Oakland",
+   "state": "CA",
+   "lat": 37.7178,
+   "lon": -122.233,
+   "tz": "America/Los_Angeles",
+   "begin": "1914-05-01",
+   "region": "West"
+  },
+  {
+   "id": "BFL",
+   "name": "BAKERSFIELD/MEADOWS",
+   "state": "CA",
+   "lat": 35.4344,
+   "lon": -119.0542,
+   "tz": "America/Los_Angeles",
+   "begin": "1928-01-01",
+   "region": "West"
+  },
+  {
+   "id": "BLU",
+   "name": "Blue Canyon - Nyack",
+   "state": "CA",
+   "lat": 39.275,
+   "lon": -120.7098,
+   "tz": "America/Los_Angeles",
+   "begin": "1929-01-01",
+   "region": "West"
+  },
+  {
+   "id": "EKO",
+   "name": "ELKO",
+   "state": "NV",
+   "lat": 40.8242,
+   "lon": -115.786,
+   "tz": "America/Los_Angeles",
+   "begin": "1930-01-01",
+   "region": "West"
+  },
+  {
+   "id": "SAN",
+   "name": "SAN DIEGO/LINDBERG",
+   "state": "CA",
+   "lat": 32.7339,
+   "lon": -117.1845,
+   "tz": "America/Los_Angeles",
+   "begin": "1930-01-01",
+   "region": "West"
+  },
+  {
+   "id": "BLH",
+   "name": "BLYTHE AIRPORT",
+   "state": "CA",
+   "lat": 33.6192,
+   "lon": -114.7169,
+   "tz": "America/Los_Angeles",
+   "begin": "1931-01-01",
+   "region": "West"
+  },
+  {
+   "id": "LAX",
+   "name": "LOS ANGELES INTL",
+   "state": "CA",
+   "lat": 33.9382,
+   "lon": -118.3865,
+   "tz": "America/Los_Angeles",
+   "begin": "1931-06-02",
+   "region": "West"
+  },
+  {
+   "id": "DAG",
+   "name": "BARSTOW-DAGGETT",
+   "state": "CA",
+   "lat": 34.8536,
+   "lon": -116.7858,
+   "tz": "America/Los_Angeles",
+   "begin": "1931-12-21",
+   "region": "West"
+  },
+  {
+   "id": "RBL",
+   "name": "RED BLUFF MUNICIPAL",
+   "state": "CA",
+   "lat": 40.1519,
+   "lon": -122.2536,
+   "tz": "America/Los_Angeles",
+   "begin": "1939-01-16",
+   "region": "West"
+  },
+  {
+   "id": "FAT",
+   "name": "FRESNO AIR TERMINAL",
+   "state": "CA",
+   "lat": 36.78,
+   "lon": -119.7194,
+   "tz": "America/Los_Angeles",
+   "begin": "1941-12-04",
+   "region": "West"
+  }
+ ]
+}
