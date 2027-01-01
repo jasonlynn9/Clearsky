@@ -1,0 +1,42 @@
+name: Forecast study
+# Backfills the study (study/PROTOCOL.md) a few stations at a time within Open-Meteo's free limits,
+# then scores it once every station is in. Public data only.
+on:
+  schedule:
+    - cron: "37 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      score_only: { description: "Only rescore", type: boolean, default: false }
+permissions:
+  contents: write
+concurrency: { group: study, cancel-in-progress: false }
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy
+      - name: Pick stations (first run only)
+        working-directory: study
+        run: python select.py
+      - name: Download (budgeted)
+        if: ${{ !inputs.score_only }}
+        working-directory: study
+        env: { STUDY_MINUTES: "280" }
+        run: python fetch.py
+      - name: Score when complete
+        working-directory: study
+        run: |
+          left=$(python -c "import json;print(json.load(open('../data/study/progress.json'))['left'])" 2>/dev/null || echo 1)
+          if [ "$left" = "0" ]; then python score.py; else echo "stations left: $left"; fi
+      - name: Save
+        if: always()
+        run: |
+          git config user.name "clearsky-bot"; git config user.email "clearsky-bot@users.noreply.github.com"
+          git add data/study
+          git diff --cached --quiet && exit 0
+          git commit -q -m "study: data $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep 10; done
