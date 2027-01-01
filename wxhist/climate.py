@@ -17,7 +17,13 @@ STATIONS = [  # ACIS ids
 
 def cag_series(kind, loc, param, timescale, month, y0):
     y1 = date.today().year
-    js = get(f"{CAG}/{kind}/time-series/{loc}/{param}/{timescale}/{month}/{y0}-{y1}/data.json")
+    try:
+        js = get(f"{CAG}/{kind}/time-series/{loc}/{param}/{timescale}/{month}/{y0}-{y1}/data.json")
+    except RuntimeError as e:
+        # Early in a new year NOAA has no data for it yet and answers 404 for the whole range.
+        if "HTTP 404" not in str(e):
+            raise
+        js = get(f"{CAG}/{kind}/time-series/{loc}/{param}/{timescale}/{month}/{y0}-{y1 - 1}/data.json")
     out = {}
     for k, v in js["data"].items():
         val = v.get("value", v.get("anomaly", v.get("departure")))
