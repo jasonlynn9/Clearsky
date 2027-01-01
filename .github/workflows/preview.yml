@@ -8,7 +8,7 @@ permissions:
 jobs:
   capture:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30   # NOAA climate downloads can take 10+ minutes
     env:
       WX_USER_AGENT: ${{ vars.WX_USER_AGENT || 'Clearsky-history/0.1 (personal weather app)' }}
       WX_DATA_DIR: ${{ github.workspace }}/out
