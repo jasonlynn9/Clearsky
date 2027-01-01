@@ -21,7 +21,7 @@ jobs:
       - run: pip install -q numpy
       - name: Pick stations (first run only)
         working-directory: study
-        run: python select.py
+        run: python pick_stations.py
       - name: Download (budgeted)
         if: ${{ !inputs.score_only }}
         working-directory: study
