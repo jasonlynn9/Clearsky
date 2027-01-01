@@ -1,0 +1,12 @@
+name: Compare forecasts now
+# Manual: prints the next 12 hours from each model, the NWS and recent observations for Macomb. Public data only.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/now_compare.py
